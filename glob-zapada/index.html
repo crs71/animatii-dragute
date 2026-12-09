@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Globul cu zăpadă · ASCII cu suflet</title>
+<script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');</script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    height: 100%; background: #000; overflow: hidden; color: #c9d1d9;
+    font-family: Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace;
+  }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  .back, #again {
+    pointer-events: auto; position: absolute; top: calc(10px + env(safe-area-inset-top)); color: #8b949e;
+    text-decoration: none; font-family: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; padding: 8px 10px;
+  }
+  .back { left: 8px; }
+  #again { right: 8px; font-size: 18px; line-height: 1; }
+  .back:hover, #again:hover { color: #e6edf3; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center;
+    font-size: 14px; color: #e6edf3; opacity: 0; transition: opacity 0.8s; letter-spacing: 0.04em;
+    text-shadow: 0 0 10px #000, 0 0 4px #000; padding: 0 16px;
+  }
+  .show { opacity: 1 !important; }
+  .embed #ui { display: none; }
+  .embed #stage { cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="Un glob de sticlă cu zăpadă, desenat din litere: înăuntru se construiește o căsuță de lemn cu brazi și un om de zăpadă; scutură-l ca să ningă"></canvas>
+<div id="ui">
+  <a class="back" href="../">← toate</a>
+  <button id="again" type="button" title="de la început" aria-label="de la început">↺</button>
+  <div id="hint" role="status"></div>
+</div>
+<script>
+'use strict';
+// glob_de_zapada.js
+// Un glob de sticlă pe un soclu de lemn. Înăuntru se ridică, bârnă cu bârnă, o căsuță,
+// apoi apar brazii și un om de zăpadă. Ninge încet; atinge globul ca să-l scuturi.
+
+const TAU = Math.PI * 2;
+const RAMP = ".,-~:;=!*#$@";
+const FONT = 'Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace';
+const FL = 1.6;
+const EMBED = document.documentElement.classList.contains('embed');
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const easeOutBack = x => { x = clamp(x, 0, 1); const c = 1.9; x -= 1; return 1 + (c + 1) * x * x * x + c * x * x; };
+const rnd = Math.random;
+function norm3(x, y, z) { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+
+// ---------- dimensiuni ----------
+const CY = 1.25, R = 0.95;                           // centrul și raza globului
+const YG = 0.6, RG = Math.sqrt(R * R - (YG - CY) * (YG - CY));
+const groundY = r => YG + 0.05 * (1 - (r * r) / (RG * RG));
+const CAB = { x: 0, z: 0.05, hx: 0.28, hz: 0.2, wh: 0.24 };
+CAB.y = groundY(0.1);
+const S = 1.35;                                      // căsuța e desenată mică, apoi mărită
+
+// ---------- modelul: puncte cu normală, culoare și momentul în care apar ----------
+// x y z nx ny nz r g b kind t0 ox oy oz h
+const PTS = [];
+const K = { BASE: 0, GROUND: 1, WALL: 2, ROOF: 3, WIN: 4, DOOR: 5, CHIM: 6, TREE: 7, SNOWMAN: 8 };
+function add(x, y, z, n, c, kind, t0, o) { PTS.push(x, y, z, n[0], n[1], n[2], c[0], c[1], c[2], kind, t0, o ? o[0] : 0, o ? o[1] : 0, o ? o[2] : 0, rnd()); }
+
+(function build() {
+  // soclul de lemn, cu un inel auriu
+  for (let i = 0; i < 3600; i++) {
+    const v = rnd(), y = v * 0.42, a = rnd() * TAU, r = 0.98 - 0.2 * v + 0.04 * Math.sin(v * Math.PI);
+    const grain = 0.82 + 0.18 * Math.sin(y * 70 + Math.sin(a * 5) * 2);
+    let c = [130 * grain, 74 * grain, 36 * grain];
+    if (y > 0.29 && y < 0.325) c = [235, 185, 70];
+    if (y < 0.03) c = [80, 45, 22];
+    add(Math.cos(a) * r, y, Math.sin(a) * r, norm3(Math.cos(a), 0.2, Math.sin(a)), c, K.BASE, v * 1.3);
+  }
+  for (let i = 0; i < 700; i++) {
+    const a = rnd() * TAU, r = mix(0.6, 0.78, Math.sqrt(rnd()));
+    add(Math.cos(a) * r, 0.42, Math.sin(a) * r, [0, 1, 0], [150, 88, 44], K.BASE, 1.3);
+  }
+  // zăpada de pe fundul globului
+  for (let i = 0; i < 2200; i++) {
+    const a = rnd() * TAU, r = RG * Math.sqrt(rnd()), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    add(x, groundY(r) + 0.006 * Math.sin(x * 40) * Math.sin(z * 37), z, norm3(x * 0.2, 1, z * 0.2), [225, 235, 250], K.GROUND, 2.9 + r * 0.4);
+  }
+  // pereții din bârne
+  const c0 = PTS.length;
+  const { x: X, z: Z, hx, hz, wh, y: Y } = CAB;
+  const wall = (u, v, face) => {                    // u de-a lungul peretelui, v în sus (0..1)
+    let x, z, n;
+    if (face === 0) { x = X + u * hx; z = Z - hz; n = [0, 0, -1]; }
+    else if (face === 1) { x = X + u * hx; z = Z + hz; n = [0, 0, 1]; }
+    else if (face === 2) { x = X - hx; z = Z + u * hz; n = [-1, 0, 0]; }
+    else { x = X + hx; z = Z + u * hz; n = [1, 0, 0]; }
+    const yy = v * wh, log = Math.floor(yy / 0.04), lp = (yy / 0.04) % 1;
+    const t0 = 3.6 + log * 0.35;
+    // ferestre și ușa
+    if (face === 0 && Math.abs(u * hx) < 0.05 && yy < 0.17) {
+      const knob = Math.abs(u * hx - 0.03) < 0.008 && Math.abs(yy - 0.085) < 0.01;
+      add(x, Y + yy, z - 0.004, n, knob ? [240, 200, 80] : [95, 52, 26], K.DOOR, t0); return;
+    }
+    const inWin = (face === 0 && Math.abs(Math.abs(u * hx) - 0.16) < 0.05 && yy > 0.07 && yy < 0.16) ||
+                  (face >= 2 && Math.abs(u * hz) < 0.055 && yy > 0.07 && yy < 0.16);
+    if (inWin) {
+      const cx = face === 0 ? Math.abs(u * hx) - 0.16 : u * hz;
+      const frame = Math.abs(cx) < 0.006 || Math.abs(yy - 0.115) < 0.006;
+      add(x, Y + yy, z, n, frame ? [70, 40, 20] : [255, 205, 95], frame ? K.WALL : K.WIN, t0); return;
+    }
+    const seam = lp < 0.14, roundness = 0.78 + 0.22 * Math.sin(lp * Math.PI);
+    const c = seam ? [85, 50, 26] : [195 * roundness, 122 * roundness, 62 * roundness];
+    add(x, Y + yy, z, n, c, K.WALL, t0);
+  };
+  for (let i = 0; i < 2600; i++) { const f = i % 4, long = f < 2; wall(rnd() * 2 - 1, rnd(), f); if (long) wall(rnd() * 2 - 1, rnd(), f); }
+  // frontoanele (triunghiurile de sub acoperiș)
+  const RIDGE = Y + wh + 0.2;
+  for (let i = 0; i < 700; i++) {
+    const side = i % 2 ? 1 : -1, v = Math.sqrt(rnd()), yy = (1 - v) * 0.2, zz = (rnd() * 2 - 1) * hz * v;
+    const lp = ((wh + yy) / 0.04) % 1, rr = 0.78 + 0.22 * Math.sin(lp * Math.PI);
+    add(X + side * hx, Y + wh + yy, Z + zz, [side, 0, 0], lp < 0.16 ? [85, 50, 26] : [195 * rr, 122 * rr, 62 * rr], K.WALL, 5.6 + yy * 3);
+  }
+  // acoperișul: două pante, cu streașină
+  for (let i = 0; i < 3000; i++) {
+    const s = i % 2 ? 1 : -1, along = rnd(), x = (rnd() * 2 - 1) * (hx + 0.06);
+    const z = Z + s * along * (hz + 0.07), y = RIDGE - along * 0.24;
+    const n = norm3(0, hz + 0.07, s * 0.24);
+    const row = Math.floor(along * 9) % 2, sh = 0.8 + 0.2 * Math.sin(x * 120 + row * 1.6);
+    add(x, y, z, n, [150 * sh, 48 * sh, 38 * sh], K.ROOF, 6.1 + (1 - along) * 0.7, [along, 0, 0]);
+  }
+  // hornul
+  for (let i = 0; i < 380; i++) {
+    const f = i % 4, u = rnd(), v = rnd(), y = Y + wh + 0.1 + v * 0.2;
+    const x0 = 0.12, x1 = 0.19, z0 = Z + 0.05, z1 = Z + 0.12;
+    const p = f === 0 ? [mix(x0, x1, u), y, z0, [0, 0, -1]] : f === 1 ? [mix(x0, x1, u), y, z1, [0, 0, 1]] : f === 2 ? [x0, y, mix(z0, z1, u), [-1, 0, 0]] : [x1, y, mix(z0, z1, u), [1, 0, 0]];
+    const stone = (Math.floor(v * 6) + Math.floor(u * 3)) % 2 ? 0.85 : 1;
+    add(p[0], p[1], p[2], p[3], [128 * stone, 118 * stone, 112 * stone], K.CHIM, 7.0);
+  }
+  for (let p = c0; p < PTS.length; p += 15) {                              // mărim căsuța în jurul bazei ei
+    PTS[p] = CAB.x + (PTS[p] - CAB.x) * S; PTS[p + 1] = CAB.y + (PTS[p + 1] - CAB.y) * S; PTS[p + 2] = CAB.z + (PTS[p + 2] - CAB.z) * S;
+  }
+  // brazii
+  [[-0.56, 0.18, 0.44], [0.56, 0.22, 0.4], [-0.14, 0.56, 0.48], [0.3, 0.53, 0.34]].forEach(([tx, tz, h], k) => {
+    const by = groundY(Math.hypot(tx, tz)), rb = h * 0.42;
+    for (let i = 0; i < 900; i++) {
+      const tier = Math.floor(rnd() * 3), hh = rnd(), a = rnd() * TAU;
+      const yb = by + 0.05 + tier * h * 0.26, ht = h * 0.45, r = rb * (1 - tier * 0.28) * (1 - hh) * (0.85 + 0.15 * rnd());
+      const tip = r > rb * (1 - tier * 0.28) * (1 - hh) * 0.93;
+      const c = tip && rnd() < 0.35 ? [225, 235, 248] : [30 + 40 * rnd(), 100 + 60 * rnd(), 55 + 30 * rnd()];
+      add(tx + Math.cos(a) * r, yb + hh * ht, tz + Math.sin(a) * r, norm3(Math.cos(a), 0.6, Math.sin(a)), c, K.TREE, 7.4 + k * 0.25, [tx, by, tz]);
+    }
+    for (let i = 0; i < 60; i++) { const a = rnd() * TAU; add(tx + Math.cos(a) * 0.025, by + rnd() * 0.06, tz + Math.sin(a) * 0.025, [Math.cos(a), 0, Math.sin(a)], [110, 70, 35], K.TREE, 7.4 + k * 0.25, [tx, by, tz]); }
+  });
+  // omul de zăpadă
+  const sx = 0.4, sz = -0.42, sy = groundY(Math.hypot(sx, sz));
+  const ballPts = (cy, r, n) => { for (let i = 0; i < n; i++) { const [a, b, c] = norm3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5); add(sx + a * r, cy + b * r, sz + c * r, [a, b, c], [235, 240, 252], K.SNOWMAN, 8.3, [sx, sy, sz]); } };
+  ballPts(sy + 0.07, 0.075, 700); ballPts(sy + 0.18, 0.052, 420);
+  for (let i = 0; i < 120; i++) { const a = rnd() * TAU; add(sx + Math.cos(a) * 0.05, sy + 0.135 + rnd() * 0.015, sz + Math.sin(a) * 0.05, [Math.cos(a), 0, Math.sin(a)], [220, 40, 50], K.SNOWMAN, 8.3, [sx, sy, sz]); }
+  for (const e of [-1, 1]) for (let i = 0; i < 8; i++) add(sx + e * 0.018, sy + 0.195, sz - 0.05, [0, 0, -1], [20, 20, 25], K.SNOWMAN, 8.3, [sx, sy, sz]);
+  for (let i = 0; i < 30; i++) { const t = i / 30; add(sx, sy + 0.18, sz - 0.05 - t * 0.05, [0, 0.3, -1], [250, 130, 30], K.SNOWMAN, 8.3, [sx, sy, sz]); }
+})();
+const NP = PTS.length / 15;
+
+// sticla globului: puncte pe sferă (spirala lui Fibonacci)
+const GLASS = (() => {
+  const n = 5200, out = new Float32Array(n * 3), ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - 2 * (i + 0.5) / n, r = Math.sqrt(1 - y * y), a = i * ga;
+    out[i * 3] = Math.cos(a) * r; out[i * 3 + 1] = y; out[i * 3 + 2] = Math.sin(a) * r;
+  }
+  return out;
+})();
+
+// ---------- grila de litere ----------
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+let W, H, HH, cols, rows, cw, chh, fs, Z, OV, CR, CG, CB, OCC, STARS = [], QUALITY = 1;
+function layout() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; HH = H * 0.5;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fs = clamp(Math.round(Math.sqrt(W * H / (0.672 * (EMBED ? 6000 : 11000))) * QUALITY), 7, 20);
+  ctx.font = fs + 'px ' + FONT;
+  cw = ctx.measureText('M').width; chh = Math.round(fs * 1.12);
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / chh);
+  const n = cols * rows;
+  Z = new Float32Array(n); OV = new Uint16Array(n); OCC = new Uint8Array(n);
+  CR = new Uint8ClampedArray(n); CG = new Uint8ClampedArray(n); CB = new Uint8ClampedArray(n);
+  STARS = Array.from({ length: Math.floor(n * 0.012) }, () => ({ i: Math.floor(rnd() * n * 0.7), ph: rnd() * TAU, sp: 0.5 + rnd() * 2 }));
+}
+function put(cx, cy, d, ch, r, g, b) {
+  if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return;
+  const i = cy * cols + cx; if (d >= Z[i]) return;
+  Z[i] = d; OV[i] = typeof ch === 'number' ? ch : ch.charCodeAt(0); CR[i] = r; CG[i] = g; CB[i] = b;
+}
+
+// ---------- camera ----------
+const C = { ex: 0, ey: 0, ez: 0, fx: 0, fy: 0, fz: 1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
+function camera() {
+  const asp = W / H, D = Math.max(2.75, 1.3 * FL / asp);
+  const ex = 0, ey = 1.2, ez = -D, tx = 0, ty = 1.1, tz = 0;
+  const [fx, fy, fz] = norm3(tx - ex, ty - ey, tz - ez), [rx, ry, rz] = norm3(fz, 0, -fx);
+  Object.assign(C, { ex, ey, ez, fx, fy, fz, rx, ry, rz, ux: fy * rz - fz * ry, uy: fz * rx - fx * rz, uz: fx * ry - fy * rx });
+}
+const P = { px: 0, py: 0, cx: 0, cy: 0, z: 0 };
+function proj(x, y, z) {
+  const dx = x - C.ex, dy = y - C.ey, dz = z - C.ez;
+  const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) return false;
+  P.px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+  P.py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+  P.cx = Math.floor(P.px / cw); P.cy = Math.floor(P.py / chh); P.z = zf;
+  return true;
+}
+let ANG = 0.5, SPIN = 0.18, CA = 1, SA = 0;
+const rotX = (x, z) => x * CA + z * SA, rotZ = (x, z) => -x * SA + z * CA;
+
+// ---------- desenul ----------
+const LIGHT = norm3(-0.5, 0.8, -0.45);
+let snowRoof = 0;                                    // câtă zăpadă s-a strâns pe acoperiș (0..1)
+function drawScene() {
+  const ts = T - T0, lightsOn = smooth((ts - 8.8) / 0.8);
+  for (let p = 0; p < NP; p++) {
+    const o = p * 15, kind = PTS[o + 9], t0 = PTS[o + 10];
+    if (ts < t0) continue;
+    let x = PTS[o], y = PTS[o + 1], z = PTS[o + 2], drop = 0;
+    if (kind === K.TREE || kind === K.SNOWMAN) {                              // apar cu un mic salt
+      const k = easeOutBack((ts - t0) / 0.5), ox = PTS[o + 11], oy = PTS[o + 12], oz = PTS[o + 13];
+      x = ox + (x - ox) * k; y = oy + (y - oy) * k; z = oz + (z - oz) * k;
+    } else if (kind === K.WALL || kind === K.DOOR || kind === K.WIN || kind === K.ROOF || kind === K.CHIM) {
+      drop = Math.max(0, 1 - (ts - t0) / 0.35); y += drop * drop * 0.25;         // bârnele cad la locul lor
+    }
+    const wx = rotX(x, z), wz = rotZ(x, z);
+    const dx = wx - C.ex, dy = y - C.ey, dz = wz - C.ez;
+    const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) continue;
+    const px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+    const py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+    if (px < 0 || py < 0) continue;
+    const cx = (px / cw) | 0, cy = (py / chh) | 0; if (cx >= cols || cy >= rows) continue;
+    const i = cy * cols + cx; if (zf >= Z[i]) continue;
+    const nx = rotX(PTS[o + 3], PTS[o + 5]), ny = PTS[o + 4], nz = rotZ(PTS[o + 3], PTS[o + 5]);
+    const il = 1 / Math.hypot(dx, dy, dz), vd = -(nx * dx + ny * dy + nz * dz) * il;
+    if (vd < -0.05 && kind !== K.TREE) continue;                               // fețele din spate nu se văd
+    const dif = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+    let lum = clamp(0.14 + 0.62 * dif + 0.22 * Math.max(0, vd), 0, 1);
+    let r = PTS[o + 6], g = PTS[o + 7], b = PTS[o + 8];
+    if (kind === K.WIN) {                                                     // ferestrele se aprind
+      const fl = 0.92 + 0.08 * Math.sin(T * 7 + p);
+      r = mix(45, r, lightsOn) * fl; g = mix(45, g, lightsOn) * fl; b = mix(60, b, lightsOn) * fl;
+      lum = mix(0.3, 0.95, lightsOn);
+    } else if (kind === K.ROOF && PTS[o + 14] < snowRoof * (0.55 + 0.45 * (1 - PTS[o + 11]))) { r = 232; g = 240; b = 252; }
+    else if (kind === K.GROUND) lum = clamp(lum + 0.1, 0, 1);
+    else if (kind === K.WALL || kind === K.DOOR) lum = clamp(lum + 0.18, 0, 1);
+    Z[i] = zf;
+    OV[i] = RAMP.charCodeAt(Math.min(11, (lum * 12) | 0));
+    const k = 0.45 + 0.85 * lum;
+    CR[i] = r * k; CG[i] = g * k; CB[i] = b * k;
+  }
+  // lumina caldă care cade din ferestre pe zăpadă
+  if (lightsOn > 0) for (const [lx, lz] of [[-0.22, -0.34], [0.22, -0.34], [-0.48, 0.05], [0.48, 0.05]]) {
+    if (!proj(rotX(CAB.x + lx, CAB.z + lz), groundY(0.3) + 0.01, rotZ(CAB.x + lx, CAB.z + lz))) continue;
+    for (let k = -1; k <= 1; k++) { const i = P.cy * cols + P.cx + k; if (i >= 0 && i < Z.length && Z[i] !== Infinity && CB[i] > 150) { CR[i] = Math.min(255, CR[i] + 30 * lightsOn); CG[i] = Math.min(255, CG[i] + 10 * lightsOn); CB[i] *= 0.8; } }
+  }
+}
+
+function drawGlass() {                               // sticla: doar marginea și o sclipire, ca să se vadă ce e înăuntru
+  const ts = T - T0, prog = smooth((ts - 1.6) / 1.3); if (prog <= 0) return;
+  for (let i = 0; i < Z.length; i++) OCC[i] = Z[i] !== Infinity ? 1 : 0;
+  const H2 = norm3(LIGHT[0] - C.fx, LIGHT[1] - C.fy, LIGHT[2] - C.fz);
+  for (let k = 0; k < GLASS.length; k += 3) {
+    const nx = GLASS[k], ny = GLASS[k + 1], nz = GLASS[k + 2];
+    if ((ny + 1) / 2 > prog) continue;
+    const x = nx * R, y = CY + ny * R, z = nz * R;
+    if (!proj(x, y, z)) continue;
+    const vx = C.ex - x, vy = C.ey - y, vz = C.ez - z, il = 1 / Math.hypot(vx, vy, vz);
+    const vd = (nx * vx + ny * vy + nz * vz) * il, rim = 1 - Math.abs(vd);
+    const spec = vd > 0 ? Math.pow(Math.max(0, nx * H2[0] + ny * H2[1] + nz * H2[2]), 400) : 0;
+    const streak = vd > 0 && Math.abs(Math.atan2(ny, nx) - 2.3) < 0.12 && rim > 0.42 && rim < 0.5 ? 1 : 0;
+    const i = P.cy * cols + P.cx;
+    if (P.cx < 0 || P.cy < 0 || P.cx >= cols || P.cy >= rows) continue;
+    if (spec > 0.35 || streak) { Z[i] = P.z - 1; OV[i] = spec > 0.7 ? 64 : 47; CR[i] = 235; CG[i] = 245; CB[i] = 255; continue; }
+    if (OCC[i] || rim < 0.82 || P.z >= Z[i]) continue;
+    const a = (rim - 0.82) / 0.18;
+    Z[i] = P.z; OV[i] = a > 0.6 ? 58 : 46;
+    CR[i] = 70 + 80 * a; CG[i] = 100 + 90 * a; CB[i] = 140 + 100 * a;
+  }
+}
+
+// ---------- zăpada din glob și fumul ----------
+const SNOW = Array.from({ length: 240 }, () => spawnFlake({}, true));
+function spawnFlake(f, anywhere) {
+  const a = rnd() * TAU, r = Math.sqrt(rnd()) * 0.75, y = anywhere ? YG + rnd() * (CY + 0.7 - YG) : CY + 0.35 + rnd() * 0.4;
+  return Object.assign(f, { x: Math.cos(a) * r * Math.sqrt(Math.max(0, 1 - ((y - CY) / R) ** 2)), y, z: Math.sin(a) * r * 0.9, vx: 0, vy: -0.07 - rnd() * 0.07, vz: 0, ph: rnd() * TAU });
+}
+let SMOKE = [];
+function drawSnow(dt) {
+  const ts = T - T0; if (ts < 3) return;
+  const calm = Math.exp(-2.2 * dt);
+  for (const f of SNOW) {
+    f.vx *= calm; f.vz *= calm; f.vy = mix(-0.09, f.vy, calm);
+    f.x += (f.vx + Math.sin(T * 0.8 + f.ph) * 0.03) * dt; f.y += f.vy * dt; f.z += (f.vz + Math.cos(T * 0.7 + f.ph) * 0.03) * dt;
+    const dx = f.x, dy = f.y - CY, dz = f.z, d = Math.hypot(dx, dy, dz);
+    if (d > R * 0.94) { const s = R * 0.94 / d; f.x *= s; f.z *= s; f.y = CY + dy * s; f.vx *= -0.5; f.vz *= -0.5; if (f.vy > 0) f.vy *= -0.3; }
+    const onRoof = Math.abs(f.x - CAB.x) < (CAB.hx + 0.06) * S && Math.abs(f.z - CAB.z) < (CAB.hz + 0.07) * S && f.y < CAB.y + (CAB.wh + 0.2) * S;
+    if (onRoof || f.y < groundY(Math.hypot(f.x, f.z)) + 0.01) {
+      if (Math.abs(f.x - CAB.x) < (CAB.hx + 0.06) * S && Math.abs(f.z - CAB.z) < (CAB.hz + 0.07) * S) snowRoof = Math.min(1, snowRoof + 0.004);
+      spawnFlake(f, false);
+    }
+    if (!proj(f.x, f.y, f.z)) continue;
+    const near = clamp(1.3 - (P.z - Math.abs(C.ez) + 1) * 0.5, 0.5, 1);
+    put(P.cx, P.cy, P.z - 0.02, f.vy > 0.05 || near > 0.9 ? '*' : '.', 230 * near + 25, 238 * near + 17, 255);
+  }
+  // fumul din horn, după ce se aprind luminile
+  if (ts > 9.5 && rnd() < dt * 3) SMOKE.push({ x: 0.155 * S, y: CAB.y + (CAB.wh + 0.32) * S, z: CAB.z + 0.035 * S, born: T });
+  SMOKE = SMOKE.filter(s => T - s.born < 3.2);
+  for (const s of SMOKE) {
+    const a = (T - s.born) / 3.2, x = s.x + Math.sin(T + s.born) * 0.03 * a + 0.05 * a, y = s.y + a * 0.32;
+    if (Math.hypot(x, y - CY, s.z) > R * 0.9) continue;
+    if (!proj(rotX(x, s.z), y, rotZ(x, s.z))) continue;
+    const v = 170 * (1 - a) + 50;
+    put(P.cx, P.cy, P.z - 0.01, a < 0.3 ? 'o' : a < 0.7 ? '~' : '.', v, v, v + 10);
+  }
+}
+
+function drawShadow() {                              // umbra soclului pe masă
+  for (let i = 0; i < 90; i++) {
+    const a = i / 90 * TAU;
+    if (!proj(Math.cos(a) * 1.15, -0.005, Math.sin(a) * 0.95)) continue;
+    put(P.cx, P.cy, P.z + 0.5, '_', 40, 34, 40);
+  }
+}
+
+// ---------- desenarea pe ecran ----------
+const STYLE = new Map();
+function style(r, g, b) {
+  const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+  let s = STYLE.get(key); if (!s) { s = `rgb(${r & 248},${g & 248},${b & 248})`; STYLE.set(key, s); }
+  return s;
+}
+function render() {
+  ctx.fillStyle = '#03040a'; ctx.fillRect(0, 0, W, H);
+  ctx.font = fs + 'px ' + FONT; ctx.textBaseline = 'top';
+  for (const s of STARS) {
+    if (Z[s.i] !== Infinity) continue;
+    const b = 0.5 + 0.5 * Math.sin(T * s.sp + s.ph), v = Math.round(30 + 90 * b);
+    ctx.fillStyle = style(v, v, v + 30);
+    ctx.fillText(b > 0.93 ? '+' : '.', (s.i % cols) * cw, Math.floor(s.i / cols) * chh);
+  }
+  for (let i = 0, n = Z.length; i < n; i++) {
+    if (Z[i] === Infinity) continue;
+    ctx.fillStyle = style(CR[i], CG[i], CB[i]);
+    ctx.fillText(String.fromCharCode(OV[i]), (i % cols) * cw, Math.floor(i / cols) * chh);
+  }
+}
+
+// ---------- atingeri ----------
+let T = 0, T0 = 0, shakeT = -9, touched = false;
+const drag = { on: false, x: 0, moved: 0, t: 0 };
+cv.addEventListener('pointerdown', e => { drag.on = true; drag.x = e.clientX; drag.moved = 0; drag.t = T; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!drag.on) return;
+  const dx = e.clientX - drag.x; drag.x = e.clientX; drag.moved += Math.abs(dx);
+  ANG -= dx * 0.008; SPIN = -dx * 0.008 / 0.033;
+});
+cv.addEventListener('pointerup', () => { drag.on = false; if (drag.moved < 8 && T - drag.t < 0.5) shake(); touched = true; });
+function shake() {
+  if (T - T0 < 3) return;
+  shakeT = T; snowRoof *= 0.55;
+  for (const f of SNOW) { f.vx = (rnd() - 0.5) * 1.6; f.vz = (rnd() - 0.5) * 1.6; f.vy = 0.3 + rnd() * 0.9; }
+  for (let k = 0; k < 60; k++) { const f = SNOW[Math.floor(rnd() * SNOW.length)]; const a = rnd() * TAU, r = rnd() * RG * 0.9; f.x = Math.cos(a) * r; f.z = Math.sin(a) * r; f.y = groundY(r) + 0.02; }
+}
+const hintEl = document.getElementById('hint');
+let hintText = null;
+function hint(s) {
+  if (s === hintText) return; hintText = s;
+  hintEl.classList.remove('show');
+  if (s) setTimeout(() => { if (hintText === s) { hintEl.textContent = s; hintEl.classList.add('show'); } }, 350);
+}
+function restart() { T0 = T; snowRoof = 0; SMOKE = []; }
+document.getElementById('again').addEventListener('click', restart);
+
+// ---------- bucla ----------
+let last = 0, slow = 0, frames = 0, visible = true;
+layout();
+new ResizeObserver(() => layout()).observe(cv);
+new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(cv);
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!visible || now - last < 30) return;
+  if (!(W > 0 && H > 0)) { layout(); if (!(W > 0 && H > 0)) return; }
+  const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; T += dt;
+  const t0 = performance.now();
+  if (!drag.on) { SPIN += (0.18 - SPIN) * (1 - Math.exp(-1.5 * dt)); ANG += SPIN * dt; }
+  if (T - shakeT < 0.6) ANG += Math.sin((T - shakeT) * 40) * 0.01;
+  CA = Math.cos(ANG); SA = Math.sin(ANG);
+  if (EMBED) { if (T - T0 > 12 && T - shakeT > 9) shake(); if (T - T0 > 40) restart(); }
+  camera(); Z.fill(Infinity);
+  drawScene(); drawSnow(dt); drawShadow(); drawGlass();
+  render();
+  hint(!touched && T - T0 > 10 ? (matchMedia('(hover: hover)').matches ? 'trage ca să rotești globul · dă clic ca să-l scuturi' : 'trage ca să rotești globul · atinge-l ca să-l scuturi') : '');
+  slow += performance.now() - t0;
+  if (++frames === 40) { if (slow / 40 > 38 && QUALITY < 1.7) { QUALITY *= 1.15; layout(); } frames = 0; slow = 0; }
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

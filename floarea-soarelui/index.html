@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Câmpul cu floarea-soarelui · ASCII cu suflet</title>
+<script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');</script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    height: 100%; background: #000; overflow: hidden; color: #c9d1d9;
+    font-family: Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace;
+  }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; cursor: crosshair; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  .back, #again {
+    pointer-events: auto; position: absolute; top: calc(10px + env(safe-area-inset-top)); color: #ffe7c4;
+    text-decoration: none; font-family: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; padding: 8px 10px;
+    text-shadow: 0 0 6px #000;
+  }
+  .back { left: 8px; }
+  #again { right: 8px; font-size: 18px; line-height: 1; }
+  .back:hover, #again:hover { color: #fff; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center;
+    font-size: 14px; color: #fff; opacity: 0; transition: opacity 0.8s; letter-spacing: 0.04em;
+    text-shadow: 0 0 10px #000, 0 0 4px #000, 0 0 2px #000; padding: 0 16px;
+  }
+  .show { opacity: 1 !important; }
+  .embed #ui { display: none; }
+  .embed #stage { cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="Un câmp cu floarea-soarelui la apus, desenat din litere, cu curcubeu, nori, dealuri și albine; florile se întorc după deget, iar albinele vin unde atingi"></canvas>
+<div id="ui">
+  <a class="back" href="../">← toate</a>
+  <button id="again" type="button" title="de la început" aria-label="de la început">↺</button>
+  <div id="hint" role="status"></div>
+</div>
+<script>
+'use strict';
+// floarea_soarelui.js
+// Un câmp la apus: cerul, curcubeul, norii, dealurile, iarba și sute de flori-ale-soarelui
+// apar pe rând. Florile își întorc capul după deget, iar albinele zboară acolo unde atingi.
+
+const TAU = Math.PI * 2;
+const RAMP = ".,-~:;=!*#$@";
+const FONT = 'Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace';
+const EMBED = document.documentElement.classList.contains('embed');
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const easeOutBack = x => { x = clamp(x, 0, 1); const c = 1.7; x -= 1; return 1 + (c + 1) * x * x * x + c * x * x; };
+const rnd = Math.random;
+function hash(a, b) {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// ---------- grila de litere ----------
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+let W, H, U, cols, rows, cw, chh, fs, Z, OV, CR, CG, CB, QUALITY = 1;
+let FLOWERS = [], CLOUDS = [], HORIZON = 0;
+function layout() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; U = Math.min(H, W * 1.25);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fs = clamp(Math.round(Math.sqrt(W * H / (0.672 * (EMBED ? 6000 : 11000))) * QUALITY), 7, 20);
+  ctx.font = fs + 'px ' + FONT;
+  cw = ctx.measureText('M').width; chh = Math.round(fs * 1.12);
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / chh);
+  const n = cols * rows;
+  Z = new Float32Array(n); OV = new Uint16Array(n);
+  CR = new Uint8ClampedArray(n); CG = new Uint8ClampedArray(n); CB = new Uint8ClampedArray(n);
+  HORIZON = H * (W > H ? 0.6 : 0.56);
+  plantField(); makeClouds();
+}
+function put(cx, cy, d, ch, r, g, b) {
+  if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return;
+  const i = cy * cols + cx; if (d >= Z[i]) return;
+  Z[i] = d; OV[i] = typeof ch === 'number' ? ch : ch.charCodeAt(0); CR[i] = r; CG[i] = g; CB[i] = b;
+}
+
+// ---------- câmpul: rânduri de flori, mici în depărtare și mari în față ----------
+function plantField() {
+  FLOWERS = [];
+  const R = 10;
+  for (let r = 0; r < R; r++) {
+    const d = r / (R - 1);                                                   // 0 departe, 1 aproape
+    const s = mix(U * 0.008, U * 0.16, Math.pow(d, 1.7));                   // raza capului, în pixeli
+    const y = mix(HORIZON + U * 0.03, H - s * 0.45, Math.pow(d, 1.15));
+    const step = Math.max(cw * 1.8, s * 2.45);
+    for (let x = -s + rnd() * step; x < W + s; x += step * (0.85 + rnd() * 0.3)) {
+      FLOWERS.push({ x, y: y + (rnd() - 0.5) * s * 0.5, s: s * (0.85 + rnd() * 0.3), d, ph: rnd() * TAU, t: 4.6 + d * 2.6 + rnd() * 0.35, turn: 0, bob: 0 });
+    }
+  }
+  FLOWERS.sort((a, b) => a.d - b.d);
+}
+function makeClouds() {
+  CLOUDS = [];
+  const n = W > H ? 6 : 4;
+  for (let k = 0; k < n; k++) {
+    const sc = U * (0.022 + rnd() * 0.02), blobs = [];
+    const m = 4 + Math.floor(rnd() * 3);
+    for (let j = 0; j < m; j++) {
+      const u = j / (m - 1) - 0.5;
+      blobs.push([u * sc * 4.2, -Math.cos(u * Math.PI) * sc * 0.9 * (0.7 + rnd() * 0.6), sc * (0.9 + 0.5 * Math.cos(u * Math.PI) + rnd() * 0.3)]);
+    }
+    CLOUDS.push({ x: (k + 0.3 + rnd() * 0.4) / n * W * 1.2 - W * 0.1, y: H * (0.08 + rnd() * 0.22), sc, blobs, v: 4 + rnd() * 6, t: 2.0 + k * 0.25 });
+  }
+}
+
+// ---------- cerul, curcubeul, norii, dealurile, iarba ----------
+const RAINBOW = [[255, 60, 60], [255, 150, 40], [255, 225, 60], [80, 210, 90], [60, 150, 255], [110, 80, 220], [175, 90, 220]];
+function drawBackdrop() {
+  const t = T - T0, skyK = smooth(t / 0.8);
+  const rbX = W * (W > H ? 0.33 : 0.5), rbY = HORIZON + U * 0.02, rbR = Math.min(W * (W > H ? 0.3 : 0.46), U * 0.4), bw = rbR * 0.045;
+  const rbP = smooth((t - 0.6) / 1.8);
+  const hillK = smooth((t - 2.7) / 1.1), grassK = smooth((t - 3.6) / 1.1);
+  const gTop = HORIZON + (1 - grassK) * (H - HORIZON + U * 0.05);
+  for (let cy = 0; cy < rows; cy++) {
+    const py = (cy + 0.5) * chh;
+    for (let cx = 0; cx < cols; cx++) {
+      const px = (cx + 0.5) * cw, i = cy * cols + cx;
+      // iarba
+      const wave = Math.sin(px * 0.045 + T * 1.4) * 2 + Math.sin(px * 0.13) * 1.5;
+      if (py > gTop + wave) {
+        const dep = clamp((py - HORIZON) / (H - HORIZON), 0, 1), h = hash(cx, cy);
+        const blade = Math.sin(px * 0.35 + Math.sin(T * 1.6 + px * 0.01) * 1.4 + py * 0.05);
+        const g = 0.55 + 0.35 * dep + 0.15 * blade;
+        put(cx, cy, 200, blade > 0.6 ? (h > 0.5 ? '/' : '|') : blade < -0.6 ? '\\' : h > 0.6 ? '"' : h > 0.3 ? "'" : ',', 60 * g, 175 * g, 45 * g);
+        continue;
+      }
+      // dealurile, două rânduri
+      const lift = (1 - hillK) * U * 0.2;
+      const h1 = HORIZON - U * 0.06 + Math.sin(px / W * 6.5 + 1.3) * U * 0.03 + Math.sin(px / W * 17) * U * 0.008 + lift;
+      if (py > h1) { const k = 0.75 + 0.25 * hash(cx, cy); put(cx, cy, 210, k > 0.93 ? '^' : '=', 125 * k, 80 * k, 165 * k); continue; }
+      const h2 = HORIZON - U * 0.13 + Math.sin(px / W * 4.2 + 4) * U * 0.035 + Math.sin(px / W * 11 + 2) * U * 0.01 + lift * 1.3;
+      if (py > h2) { const k = 0.75 + 0.25 * hash(cx, cy); put(cx, cy, 220, k > 0.95 ? '^' : '~', 175 * k, 120 * k, 190 * k); continue; }
+      // norii
+      if (cloudAt(cx, cy, px, py, t)) continue;
+      // curcubeul
+      const dx = px - rbX, dy = py - rbY, dd = Math.hypot(dx, dy), band = Math.floor((rbR - dd) / bw);
+      if (band >= 0 && band < 7 && dy < 0 && Math.atan2(-dy, -dx) / Math.PI < rbP) {
+        const c = RAINBOW[band], a = 0.92 * skyK;
+        const sr = skyColor(px, py), q = (rbR - dd) / bw - band;
+        put(cx, cy, 240, q < 0.5 ? '#' : '=', mix(sr[0], c[0], a), mix(sr[1], c[1], a), mix(sr[2], c[2], a));
+        continue;
+      }
+      // cerul de apus, cu dungi oblice de lumină
+      const sc = skyColor(px, py);
+      const st = Math.sin((px * 0.55 + py) / (U * 0.045) - T * 0.25), lum = clamp(0.45 + 0.25 * st + 0.2 * hash(cx, cy), 0, 1);
+      put(cx, cy, 250, RAMP[3 + Math.min(5, (lum * 6) | 0)], sc[0] * skyK * (0.95 + 0.25 * st), sc[1] * skyK * (0.95 + 0.25 * st), sc[2] * skyK);
+    }
+  }
+}
+function skyColor(px, py) {
+  const k = clamp(py / HORIZON, 0, 1);
+  return [mix(150, 245, k), mix(35, 115, k * k), mix(30, 40, k)];
+}
+function cloudAt(cx, cy, px, py, t) {
+  for (const c of CLOUDS) {
+    const pop = easeOutBack((t - c.t) / 0.6); if (pop <= 0) continue;
+    const span = W + c.sc * 8, x0 = ((c.x + T * c.v) % span + span) % span - c.sc * 4;
+    if (Math.abs(px - x0) > c.sc * 4 * pop || Math.abs(py - c.y) > c.sc * 3 * pop) continue;
+    let best = -1;
+    for (const [bx, by, br] of c.blobs) {
+      const u = (px - x0 - bx * pop) / (br * pop), v = (py - c.y - by * pop) / (br * pop);
+      const q = u * u + v * v;
+      if (q < 1) best = Math.max(best, -v * 0.5 + 0.5 + (1 - q) * 0.25);
+    }
+    if (best < 0) continue;
+    const lum = clamp(best, 0, 1), flatBottom = py > c.y + c.sc * 0.5;
+    if (flatBottom) continue;
+    put(cx, cy, 230, lum > 0.8 ? '@' : lum > 0.62 ? '#' : lum > 0.45 ? '%' : '*', mix(200, 255, lum), mix(160, 250, lum), mix(190, 245, lum));
+    return true;
+  }
+  return false;
+}
+
+// ---------- florile ----------
+const ptr = { x: -1, y: -1, last: -99 };
+const RAYCH = [45, 92, 124, 47];                     // - \ | /
+function drawFlowers(dt) {
+  const t = T - T0, lookX = T - ptr.last < 4 ? ptr.x : W * 0.5 + Math.sin(T * 0.2) * W * 0.3;
+  for (const f of FLOWERS) {
+    const k = easeOutBack((t - f.t) / 0.7); if (k <= 0) continue;
+    f.turn = mix(f.turn, clamp((lookX - f.x) / (W * 0.5), -1, 1) * 0.55, 1 - Math.exp(-2.5 * dt));
+    f.bob = Math.max(0, f.bob - dt * 1.5);
+    const s = f.s * k * (1 + 0.15 * Math.sin(f.bob * 12) * f.bob);
+    const hx = f.x + Math.sin(T * 1.2 + f.x * 0.01 + f.ph) * f.s * 0.12 + f.turn * s * 0.25, hy = f.y;
+    const zf = 100 - f.d * 90;
+    if (s < cw * 0.9) {                                                       // în depărtare: doar un punct galben
+      put(Math.floor(hx / cw), Math.floor(hy / chh), zf, s < cw * 0.5 ? '.' : 'o', 255, 200, 40);
+      continue;
+    }
+    // tulpina și o frunză
+    const sx0 = Math.floor(hx / cw), stemTop = Math.floor((hy + s * 0.6) / chh);
+    for (let cy = stemTop; cy < rows; cy++) {
+      const off = Math.round(Math.sin((cy - stemTop) * 0.15 + f.ph) * 0.6);
+      put(sx0 + off, cy, zf + 0.5, '|', 70, 150, 50);
+      if (s > cw * 4) put(sx0 + off + 1, cy, zf + 0.5, '|', 50, 120, 40);
+      if (cy === stemTop + Math.round(s * 1.1 / chh) && s > cw * 2.5) for (let q = 1; q <= Math.round(s / cw * 0.6); q++) put(sx0 + off + (f.ph > 3 ? q + 1 : -q), cy - (q > 2 ? 1 : 0), zf + 0.4, q % 2 ? '~' : '=', 60, 165, 50);
+    }
+    // capul: petale în jurul unui disc cu semințe
+    const sqz = 1 - 0.4 * Math.abs(f.turn);
+    const x0 = Math.floor((hx - s) / cw), x1 = Math.ceil((hx + s) / cw), y0 = Math.floor((hy - s) / chh), y1 = Math.ceil((hy + s) / chh);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const u = ((cx + 0.5) * cw - hx) / (s * sqz), v = ((cy + 0.5) * chh - hy) / s;
+      const r = Math.hypot(u, v); if (r > 1) continue;
+      const a = Math.atan2(v, u);
+      const disc = 0.4;
+      if (r < disc) {
+        const q = Math.sin(r * 38) * Math.sin(a * 13 + r * 22), lit = 0.8 + 0.4 * (-u - v) / disc * 0.5;
+        put(cx, cy, zf - 0.2, q > 0.35 ? '@' : q > -0.35 ? '%' : 'o', 150 * lit, 85 * lit, 30 * lit);
+        continue;
+      }
+      const edge = 0.62 + 0.38 * Math.pow(Math.abs(Math.cos(a * 6.5 + f.ph)), 0.7);
+      if (r > edge) continue;
+      const along = (r - disc) / (edge - disc), lit = 0.88 + 0.12 * (-v);
+      const dir = RAYCH[Math.round(((a % Math.PI) + Math.PI) % Math.PI / (Math.PI / 4)) % 4];
+      if (along > 0.82) put(cx, cy, zf - 0.1, dir, 220 * lit, 125 * lit, 20 * lit);                 // vârful petalei, mai închis, ca să se despartă florile
+      else put(cx, cy, zf - 0.1, along < 0.5 ? '#' : '*', 255 * lit, mix(175, 225, along) * lit, mix(25, 70, along) * lit);
+    }
+  }
+}
+
+// ---------- albinele ----------
+let BEES = [], POLLEN = [];
+function makeBee(i) {
+  return { x: rnd() < 0.5 ? -40 : W + 40, y: H * (0.3 + rnd() * 0.4), vx: 0, vy: 0, tx: 0, ty: 0, k: 0.8 + rnd() * 0.5, kk: 1, ph: rnd() * TAU, next: 0, close: 0, id: i };
+}
+function pickFlower() {
+  const vis = FLOWERS.filter(f => f.d > 0.35 && f.x > 0 && f.x < W);
+  return vis.length ? vis[Math.floor(rnd() * vis.length)] : null;
+}
+function updateBees(dt) {
+  const t = T - T0;
+  if (t > 7.6 && BEES.length < (W > H ? 7 : 5) && rnd() < dt * 1.2) BEES.push(makeBee(BEES.length));
+  for (const b of BEES) {
+    if (T > b.next) {
+      const f = pickFlower();
+      if (f) { b.tx = f.x; b.ty = f.y - f.s * 0.3; b.flower = f; }
+      b.next = T + 2.5 + rnd() * 3;
+      if (!b.close && rnd() < 0.12 && t > 11) b.close = T;                       // din când în când, una vine aproape de tine
+    }
+    let kTarget = b.k;
+    if (b.close) {
+      const a = (T - b.close) / 4;
+      if (a > 1) b.close = 0; else { kTarget = b.k * (1 + 5 * Math.sin(Math.PI * a)); b.tx = W * 0.5 + Math.sin(T * 0.8) * W * 0.2; b.ty = H * 0.45; }
+    }
+    b.kk = mix(b.kk, kTarget, 1 - Math.exp(-1.8 * dt));
+    const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy) || 1;
+    const acc = 900, maxv = U * 0.35;
+    b.vx += (dx / d * acc * Math.min(1, d / 60) - b.vx * 2.2) * dt + Math.sin(T * 5 + b.ph) * 60 * dt;
+    b.vy += (dy / d * acc * Math.min(1, d / 60) - b.vy * 2.2) * dt + Math.cos(T * 6.3 + b.ph) * 60 * dt;
+    const v = Math.hypot(b.vx, b.vy); if (v > maxv) { b.vx *= maxv / v; b.vy *= maxv / v; }
+    b.x += b.vx * dt; b.y += b.vy * dt + Math.sin(T * 9 + b.ph) * 0.4;
+    if (d < 12 && b.flower && rnd() < dt * 2) { b.flower.bob = 1; for (let q = 0; q < 3; q++) POLLEN.push({ x: b.x, y: b.y, vx: (rnd() - 0.5) * 60, vy: -rnd() * 50, born: T }); }
+    if (b.vx > 20) b.face = 1; else if (b.vx < -20) b.face = -1;
+  }
+}
+function drawBees() {
+  for (const b of BEES) {
+    const sz = U * 0.011 * b.kk, a = sz * 1.45, fx = b.face || 1, zf = b.kk > 2 ? 1 : 30 - b.kk * 5;
+    if (sz < cw * 0.7) { put(Math.floor(b.x / cw), Math.floor(b.y / chh), zf, '8', 255, 205, 40); continue; }
+    const flap = 0.35 + 0.65 * Math.abs(Math.sin(T * 26 + b.ph));
+    const x0 = Math.floor((b.x - a * 1.3) / cw), x1 = Math.ceil((b.x + a * 1.3) / cw);
+    const y0 = Math.floor((b.y - sz * 2.4) / chh), y1 = Math.ceil((b.y + sz * 1.2) / chh);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const px = (cx + 0.5) * cw, py = (cy + 0.5) * chh;
+      const u = (px - b.x) / a * fx, v = (py - b.y) / sz;
+      if (u * u + v * v < 1) {                                                 // corpul, cu dungi
+        const lit = 0.75 + 0.3 * (-v);
+        if (u > 0.55) put(cx, cy, zf, u > 0.75 && v < -0.1 ? 'o' : '@', u > 0.75 && v < -0.1 ? 255 : 90, u > 0.75 && v < -0.1 ? 255 : 65, u > 0.75 && v < -0.1 ? 255 : 45);
+        else if (u < -0.92) put(cx, cy, zf, fx > 0 ? '<' : '>', 40, 30, 25);
+        else if (Math.cos((u + 1) * Math.PI * 2.3) > 0.62) put(cx, cy, zf, '%', 95 * lit, 70 * lit, 45 * lit);
+        else put(cx, cy, zf, lit > 0.85 ? '@' : '#', 255 * Math.min(1, lit), 200 * Math.min(1, lit), 40);
+        continue;
+      }
+      for (const [wx, ws] of [[-0.15, 1], [0.15, 0.85]]) {                      // aripile care bat repede
+        const wu = (px - (b.x + wx * a * fx)) / (a * 0.42 * ws * flap), wv = (py - (b.y - sz * 1.25)) / (sz * 1.05);
+        if (wu * wu + wv * wv < 1) { put(cx, cy, zf + 0.01, wu * wu + wv * wv > 0.55 ? 'o' : ':', 215, 232, 255); break; }
+      }
+    }
+  }
+  POLLEN = POLLEN.filter(p => T - p.born < 1.4);
+  for (const p of POLLEN) {
+    const a = (T - p.born) / 1.4; p.x += p.vx * 0.016; p.y += p.vy * 0.016; p.vy += 1.5;
+    put(Math.floor(p.x / cw), Math.floor(p.y / chh), 0.5, a < 0.5 ? '*' : '.', 255, 230 * (1 - a * 0.5), 90);
+  }
+}
+
+// ---------- desenarea ----------
+const STYLE = new Map();
+function style(r, g, b) {
+  const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+  let s = STYLE.get(key); if (!s) { s = `rgb(${r & 248},${g & 248},${b & 248})`; STYLE.set(key, s); }
+  return s;
+}
+function render() {
+  ctx.fillStyle = '#120604'; ctx.fillRect(0, 0, W, H);
+  ctx.font = fs + 'px ' + FONT; ctx.textBaseline = 'top';
+  for (let i = 0, n = Z.length; i < n; i++) {
+    if (Z[i] === Infinity) continue;
+    ctx.fillStyle = style(CR[i], CG[i], CB[i]);
+    ctx.fillText(String.fromCharCode(OV[i]), (i % cols) * cw, Math.floor(i / cols) * chh);
+  }
+}
+
+// ---------- atingeri ----------
+const hintEl = document.getElementById('hint');
+let hintText = null, called = 0;
+function hint(s) {
+  if (s === hintText) return; hintText = s;
+  hintEl.classList.remove('show');
+  if (s) setTimeout(() => { if (hintText === s) { hintEl.textContent = s; hintEl.classList.add('show'); } }, 350);
+}
+function callBees(x, y) {
+  called++;
+  for (const b of BEES) { b.tx = x + (rnd() - 0.5) * U * 0.12; b.ty = y + (rnd() - 0.5) * U * 0.08; b.next = T + 2.5; b.flower = null; b.close = 0; }
+  for (let q = 0; q < 16; q++) POLLEN.push({ x, y, vx: (rnd() - 0.5) * 160, vy: -rnd() * 140, born: T });
+  for (const f of FLOWERS) if (Math.hypot(f.x - x, f.y - y) < f.s * 2.5 + U * 0.05) f.bob = 1;
+}
+cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.last = T; });
+cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.last = T; callBees(ptr.x, ptr.y); });
+function restart() { T0 = T; BEES = []; POLLEN = []; for (const f of FLOWERS) f.turn = 0; }
+document.getElementById('again').addEventListener('click', restart);
+
+// ---------- bucla ----------
+let T = 0, T0 = 0, last = 0, slow = 0, frames = 0, visible = true, autoT = 0;
+layout();
+new ResizeObserver(() => layout()).observe(cv);
+new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(cv);
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!visible || now - last < 30) return;
+  if (!(W > 0 && H > 0)) { layout(); if (!(W > 0 && H > 0)) return; }
+  const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; T += dt;
+  const t0 = performance.now();
+  if (EMBED && T - T0 > 9 && T > autoT) { autoT = T + 4; const f = pickFlower(); if (f) { ptr.x = f.x; ptr.y = f.y; ptr.last = T; callBees(f.x, f.y); } }
+  updateBees(dt);
+  Z.fill(Infinity);
+  drawBees(); drawFlowers(dt); drawBackdrop();
+  render();
+  hint(called === 0 && T - T0 > 9 ? (matchMedia('(hover: hover)').matches ? 'mișcă mouse-ul: florile se întorc după tine · clic ca să chemi albinele' : 'atinge câmpul ca să chemi albinele') : '');
+  slow += performance.now() - t0;
+  if (++frames === 40) { if (slow / 40 > 38 && QUALITY < 1.7) { QUALITY *= 1.15; layout(); } frames = 0; slow = 0; }
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
