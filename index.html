@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Animații drăguțe · ASCII</title>
+<title>ASCII cu suflet · animații din litere</title>
 <meta name="description" content="Mici scene 3D desenate doar din litere: un buchet de trandafiri, o pisicuță într-o ceașcă și o grădină în care plantezi flori. Merg direct în browser, și pe telefon.">
-<meta property="og:title" content="Animații drăguțe · ASCII">
+<meta property="og:title" content="ASCII cu suflet · animații din litere">
 <meta property="og:description" content="Scene 3D desenate doar din litere, care rulează direct în browser.">
 <meta name="theme-color" content="#05060a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2305060a'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' font-weight='700' text-anchor='middle' fill='%23ff7896'%3E@%3C/text%3E%3C/svg%3E">
@@ -91,7 +91,7 @@
 <header class="hero">
   <canvas id="sky" aria-hidden="true"></canvas>
   <div class="hero-text">
-    <h1>Animații drăguțe</h1>
+    <h1>ASCII cu suflet</h1>
     <p class="kicker">// scene 3d desenate din litere</p>
     <p class="lead">Mici povești animate, făcute doar din caractere de tastatură. Le poți mângâia, atinge și privi direct în browser, pe laptop sau pe telefon.</p>
     <div class="cta">
@@ -123,7 +123,7 @@
 
 <footer>
   <span>făcute cu <b>&lt;3</b> din caractere</span>
-  <span>animații drăguțe · ascii</span>
+  <span>ASCII cu suflet</span>
 </footer>
 
 <script>
@@ -189,7 +189,7 @@ document.querySelector('.ramp').innerHTML = [...RAMP].map((c, i) => {
     // titlul, desenat mic (o căsuță = un pixel), apoi citit înapoi ca mască
     const S = 6, m = document.createElement('canvas'); m.width = cols * S; m.height = rows * S;   // desenat de 6 ori mai fin, apoi mediat pe căsuțe
     const g = m.getContext('2d'), narrow = W < 700;
-    const lines = ['animații', 'drăguțe'], TF = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
+    const lines = ['ASCII', 'cu suflet'], TF = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
     const sy = cw / ch;                                         // căsuțele sunt mai înalte decât late
     g.font = `800 100px ${TF}`;
     const wide = Math.max(...lines.map(t => g.measureText(t).width)) / 100;
