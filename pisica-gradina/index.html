@@ -600,12 +600,12 @@ function reset() {
 
 function headScreen() {
   const h = headWorld(0, 0, 0);
-  if (!proj(h[0], h[1], h[2])) return null;
+  if (!proj(h[0], h[1], h[2]) || !Number.isFinite(P.px + P.py)) return null;
   return { x: P.px, y: P.py, r: 0.42 * FL / P.z * HH };
 }
 
 function updateFace(dt, awake) {
-  const hs = headScreen(); if (!hs) return;
+  const hs = headScreen(); if (!hs || !Number.isFinite(hs.x + hs.y)) return;
   petting = T - ptr.lastMove < 0.15 && Math.hypot(ptr.x - hs.x, ptr.y - hs.y) < hs.r * 1.6;
   if (awake && T > blinkAt) { blinkUntil = T + 0.13; blinkAt = T + 2.5 + rnd() * 3; }
   cat.happy = approach(cat.happy, petting ? 1 : 0, petting ? 12 : 3, dt);
@@ -789,13 +789,16 @@ function autopilot() {
 }
 
 // ---------- bucla ----------
-layout(); reset();
+layout(); reset(); prepCat(0);
 let last = 0, slow = 0, frames = 0, visible = true;
 new ResizeObserver(() => layout()).observe(cv);
 new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(cv);
 function tick(now) {
   requestAnimationFrame(tick);
   if (!visible || now - last < 30) return;
+  if (!(W > 0 && H > 0)) { layout(); if (!(W > 0 && H > 0)) return; }       // pagina încă nu are mărime
+  for (const k of ['hyaw', 'hpitch']) if (!Number.isFinite(cat[k])) cat[k] = 0;
+  if (!Number.isFinite(K.lookX + K.lookY)) K.lookX = K.lookY = 0;
   const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; T += dt;
   const t0 = performance.now();
   if (EMBED) autopilot();
