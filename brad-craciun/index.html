@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bradul de Crăciun · ASCII cu suflet</title>
+<script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');</script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    height: 100%; background: #000; overflow: hidden; color: #c9d1d9;
+    font-family: Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace;
+  }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  .back, #again {
+    pointer-events: auto; position: absolute; top: calc(10px + env(safe-area-inset-top)); color: #8b949e;
+    text-decoration: none; font-family: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; padding: 8px 10px;
+  }
+  .back { left: 8px; }
+  #again { right: 8px; font-size: 18px; line-height: 1; }
+  .back:hover, #again:hover { color: #e6edf3; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center;
+    font-size: 14px; color: #e6edf3; opacity: 0; transition: opacity 0.8s; letter-spacing: 0.04em;
+    text-shadow: 0 0 10px #000, 0 0 4px #000; padding: 0 16px;
+  }
+  .show { opacity: 1 !important; }
+  .embed #ui { display: none; }
+  .embed #stage { cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="Un brad de Crăciun desenat din litere crește din zăpadă, apoi primește globuri, ghirlandă, luminițe, o stea și cadouri, sub ninsoare"></canvas>
+<div id="ui">
+  <a class="back" href="../">← toate</a>
+  <button id="again" type="button" title="de la început" aria-label="de la început">↺</button>
+  <div id="hint" role="status"></div>
+</div>
+<script>
+'use strict';
+// brad_de_craciun.js
+// Un brad 3D din câteva mii de puncte: crește din zăpadă, apoi primește globuri, ghirlandă,
+// luminițe, steaua din vârf și cadourile de dedesubt. Trage ca să-l rotești, atinge-l ca să-l scuturi.
+
+const TAU = Math.PI * 2;
+const RAMP = ".,-~:;=!*#$@";
+const FONT = 'Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace';
+const FL = 1.6;
+const EMBED = document.documentElement.classList.contains('embed');
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const easeOutBack = x => { x = clamp(x, 0, 1); const c = 1.9; x -= 1; return 1 + (c + 1) * x * x * x + c * x * x; };
+const rnd = Math.random;
+function norm3(x, y, z) { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+function hash(a, b) {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// ---------- modelul: crengi, trunchi, zăpadă, cadouri (puncte cu normală și culoare) ----------
+const HT = 2.75;                                     // înălțimea bradului (fără stea)
+const PTS = [];                                      // x y z nx ny nz r g b hn kind
+function add(x, y, z, nx, ny, nz, c, kind) { PTS.push(x, y, z, nx, ny, nz, c[0], c[1], c[2], y / HT, kind); }
+const envelope = y => Math.max(0, 1.12 * (1 - (y - 0.35) / 2.45)) + 0.05;   // cât de lat e bradul la înălțimea y
+
+(function build() {
+  for (let k = 0; k < 7; k++) {                                              // 7 etaje de crengi
+    const yb = 0.35 + k * 0.33, yt = yb + 0.62, Rb = 1.05 * (1 - k / 7.4) + 0.1, br = 8 + k;
+    const n = Math.round(1700 * (1 - k * 0.09));
+    for (let i = 0; i < n; i++) {
+      const h = Math.pow(rnd(), 0.85), a = rnd() * TAU;
+      const re = Rb * Math.pow(1 - h, 1.1) * (0.8 + 0.2 * Math.pow(Math.abs(Math.cos(a * br / 2 + k)), 0.6));
+      const tip = rnd() < 0.72 ? 0.9 + 0.1 * rnd() : Math.sqrt(rnd());
+      const r = re * tip, y = yb + h * (yt - yb) - 0.09 * tip * tip * (1 - h);
+      const [nx, ny, nz] = norm3(Math.cos(a), 0.55, Math.sin(a));
+      const q = rnd();
+      let c = [mix(18, 75, tip * 0.7 + q * 0.3), mix(80, 165, tip * 0.7 + q * 0.3), mix(42, 85, tip * 0.7 + q * 0.3)];
+      if (tip > 0.9 && q < 0.2 && h < 0.6) c = [215, 232, 245];                // zăpadă pe vârfurile crengilor
+      add(Math.cos(a) * r, y, Math.sin(a) * r, nx, ny, nz, c, 0);
+    }
+  }
+  for (let i = 0; i < 360; i++) {                                            // trunchiul
+    const a = rnd() * TAU, y = rnd() * 0.5;
+    add(Math.cos(a) * 0.13, y, Math.sin(a) * 0.13, Math.cos(a), 0, Math.sin(a), [120, 75, 40], 1);
+  }
+  for (let i = 0; i < 2600; i++) {                                           // zăpada de jos
+    const a = rnd() * TAU, r = 2.3 * Math.sqrt(rnd()), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const y = 0.04 * Math.sin(x * 3.1) * Math.sin(z * 2.7) + 0.05 * Math.max(0, 1 - r / 1.2);
+    add(x, y, z, 0, 1, 0, [200, 215, 235], 2);
+  }
+  const box = (cx, cz, w, h, d, col, rib, rot) => {                         // un cadou cu fundă
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const P = (x, y, z, nx, ny, nz, c) => add(cx + x * cs - z * sn, y, cz + x * sn + z * cs, nx * cs - nz * sn, ny, nx * sn + nz * cs, c, 3);
+    const N = 26;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const u = (i + rnd()) / N - 0.5, v = (j + rnd()) / N;
+      const rb = (q, s) => Math.abs(q) < 0.09 ? rib : col;
+      P(u * w, v * h, -d / 2, 0, 0, -1, rb(u)); P(u * w, v * h, d / 2, 0, 0, 1, rb(u));
+      P(-w / 2, v * h, u * d, -1, 0, 0, rb(u)); P(w / 2, v * h, u * d, 1, 0, 0, rb(u));
+      const v2 = v - 0.5; P(u * w, h, v2 * d, 0, 1, 0, Math.abs(u) < 0.09 || Math.abs(v2) < 0.09 ? rib : col);
+    }
+    for (let i = 0; i < 160; i++) {                                         // funda: două bucle
+      const t = rnd() * TAU, s = i % 2 ? 1 : -1;
+      P(s * (0.07 + 0.06 * Math.cos(t)), h + 0.05 + 0.05 * Math.sin(t), 0, s * Math.cos(t), Math.sin(t), -0.3, rib);
+    }
+  };
+  box(0.62, 0.3, 0.42, 0.32, 0.42, [205, 35, 45], [255, 205, 70], 0.3);
+  box(-0.62, 0.15, 0.34, 0.26, 0.34, [55, 105, 225], [240, 245, 255], -0.4);
+  box(0.0, 0.78, 0.28, 0.22, 0.28, [40, 160, 95], [230, 50, 60], 0.8);
+})();
+const NP = PTS.length / 11;
+
+const ORN = Array.from({ length: 26 }, (_, i) => {                           // globurile
+  const y = 0.55 + (i * 0.618 % 1) * 1.9, a = i * 2.4 + rnd() * 0.4, r = envelope(y) * 0.86 + 0.03;
+  const cols = [[230, 40, 55], [255, 200, 60], [80, 140, 255], [225, 230, 240], [255, 110, 175], [170, 90, 240]];
+  return { x: Math.cos(a) * r, y, z: Math.sin(a) * r, c: cols[i % cols.length], t: 4.6 + i * 0.12, ph: rnd() * TAU };
+});
+const LIGHTS = Array.from({ length: 46 }, (_, i) => {                        // luminițele, pe o spirală
+  const s = (i + 0.5) / 46, y = 0.5 + s * 1.95, a = s * 3.2 * TAU + Math.PI;
+  return { s, x: Math.cos(a) * (envelope(y) * 0.92 + 0.02), y, z: Math.sin(a) * (envelope(y) * 0.92 + 0.02), k: i };
+});
+const LCOL = [[255, 80, 80], [255, 210, 90], [90, 170, 255], [120, 255, 150], [255, 130, 230]];
+
+// ---------- grila de litere ----------
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+let W, H, HH, cols, rows, cw, chh, fs, Z, OV, CR, CG, CB, STARS = [], QUALITY = 1;
+function layout() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; HH = H * 0.5;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fs = clamp(Math.round(Math.sqrt(W * H / (0.672 * (EMBED ? 6000 : 11000))) * QUALITY), 7, 20);
+  ctx.font = fs + 'px ' + FONT;
+  cw = ctx.measureText('M').width; chh = Math.round(fs * 1.12);
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / chh);
+  const n = cols * rows;
+  Z = new Float32Array(n); OV = new Uint16Array(n);
+  CR = new Uint8ClampedArray(n); CG = new Uint8ClampedArray(n); CB = new Uint8ClampedArray(n);
+  STARS = Array.from({ length: Math.floor(n * 0.015) }, () => ({ i: Math.floor(rnd() * n * 0.6), ph: rnd() * TAU, sp: 0.5 + rnd() * 2 }));
+}
+function put(cx, cy, d, ch, r, g, b) {
+  if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return;
+  const i = cy * cols + cx; if (d >= Z[i]) return;
+  Z[i] = d; OV[i] = typeof ch === 'number' ? ch : ch.charCodeAt(0); CR[i] = r; CG[i] = g; CB[i] = b;
+}
+
+// ---------- camera și rotirea bradului ----------
+const C = { ex: 0, ey: 0, ez: 0, fx: 0, fy: 0, fz: 1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
+function camera() {
+  const asp = W / H, D = Math.max(4.1, 1.75 * FL / asp);
+  const ex = 0, ey = 1.7, ez = -D, tx = 0, ty = 1.32, tz = 0;
+  const [fx, fy, fz] = norm3(tx - ex, ty - ey, tz - ez), [rx, ry, rz] = norm3(fz, 0, -fx);
+  Object.assign(C, { ex, ey, ez, fx, fy, fz, rx, ry, rz, ux: fy * rz - fz * ry, uy: fz * rx - fx * rz, uz: fx * ry - fy * rx });
+}
+const P = { px: 0, py: 0, cx: 0, cy: 0, z: 0 };
+function proj(x, y, z) {
+  const dx = x - C.ex, dy = y - C.ey, dz = z - C.ez;
+  const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) return false;
+  P.px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+  P.py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+  P.cx = Math.floor(P.px / cw); P.cy = Math.floor(P.py / chh); P.z = zf;
+  return true;
+}
+let ANG = 0, SPIN = 0.32, CA = 1, SA = 0;
+const rotX = (x, z) => x * CA + z * SA, rotZ = (x, z) => -x * SA + z * CA;
+
+// ---------- desenul bradului ----------
+const LIGHT = norm3(-0.45, 0.75, -0.55);
+function drawTree() {
+  const ts = T - T0, grow = smooth(ts / 4.5), giftK = smooth((ts - 10.2) / 0.8), shake = Math.max(0, 1 - (T - shakeT) / 0.8);
+  for (let p = 0; p < NP; p++) {
+    const o = p * 11, kind = PTS[o + 10];
+    let s = 1, x = PTS[o], y = PTS[o + 1], z = PTS[o + 2];
+    if (kind === 0) {                                                         // crengile cresc de jos în sus
+      const lim = grow * 1.15 - 0.05, hn = PTS[o + 9];
+      if (hn > lim) continue;
+      s = smooth((lim - hn) / 0.14);
+      x *= s; z *= s;
+      if (shake > 0) { const w = Math.sin(T * 40 + y * 9) * 0.035 * shake * hn; x += w; z += w * 0.6; }
+    } else if (kind === 1) { if (ts < 0.2) continue; y *= Math.min(1, ts / 0.8); }
+    else if (kind === 3) { if (giftK <= 0) continue; x *= giftK; y *= giftK; z *= giftK; }
+    const wx = rotX(x, z), wz = rotZ(x, z);
+    const dx = wx - C.ex, dy = y - C.ey, dz = wz - C.ez;
+    const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) continue;
+    const px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+    const py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+    if (px < 0 || py < 0) continue;
+    const cx = (px / cw) | 0, cy = (py / chh) | 0; if (cx >= cols || cy >= rows) continue;
+    const i = cy * cols + cx; if (zf >= Z[i]) continue;
+    const nx = rotX(PTS[o + 3], PTS[o + 5]), ny = PTS[o + 4], nz = rotZ(PTS[o + 3], PTS[o + 5]);
+    const dif = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+    const il = 1 / Math.hypot(dx, dy, dz), vd = Math.max(0, -(nx * dx + ny * dy + nz * dz) * il);
+    let lum = clamp(0.12 + 0.6 * dif + 0.25 * vd, 0, 1);
+    if (kind === 2) lum = clamp(0.25 + 0.4 * dif - zf * 0.03 + 0.08 * hash(cx, cy), 0, 1);
+    Z[i] = zf;
+    OV[i] = kind === 2 ? (lum > 0.5 ? 46 : 44) : RAMP.charCodeAt(Math.min(11, (lum * 12) | 0));
+    const k = 0.4 + 0.8 * lum;
+    CR[i] = PTS[o + 6] * k; CG[i] = PTS[o + 7] * k; CB[i] = PTS[o + 8] * k;
+  }
+}
+
+function ball(x, y, z, rad, c, pop) {                // un glob: un disc umbrit ca o sferă
+  if (!proj(rotX(x, z), y, rotZ(x, z))) return;
+  const R = rad * pop * FL / P.z * HH, cx0 = P.px, cy0 = P.py, d0 = P.z;
+  if (R < cw * 0.7) { put(P.cx, P.cy, d0 - 0.05, R < cw * 0.4 ? 'o' : 'O', c[0], c[1], c[2]); return; }
+  const x0 = Math.floor((cx0 - R) / cw), x1 = Math.floor((cx0 + R) / cw), y0 = Math.floor((cy0 - R) / chh), y1 = Math.floor((cy0 + R) / chh);
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    const u = ((cx + 0.5) * cw - cx0) / R, v = (cy0 - (cy + 0.5) * chh) / R, q = u * u + v * v;
+    if (q > 1) continue;
+    const w = Math.sqrt(1 - q), dif = Math.max(0, u * -0.45 + v * 0.75 + w * 0.5);
+    const spec = Math.pow(Math.max(0, 1 - Math.hypot(u + 0.35, v - 0.4) * 2.2), 2);
+    const lum = clamp(0.15 + 0.75 * dif + spec, 0, 1), k = 0.35 + 0.75 * lum;
+    put(cx, cy, d0 - w * rad, spec > 0.4 ? 'o' : RAMP[Math.min(11, (lum * 12) | 0)], spec > 0.4 ? 255 : c[0] * k, spec > 0.4 ? 255 : c[1] * k, spec > 0.4 ? 255 : c[2] * k);
+  }
+}
+
+function drawDecor() {
+  const ts = T - T0;
+  for (const o of ORN) {                                                      // globurile apar pe rând
+    const pop = easeOutBack((ts - o.t) / 0.45); if (pop <= 0) continue;
+    const glint = T - shakeT < 1.2 ? 1 + 0.3 * Math.sin(T * 20 + o.ph) : 1;
+    ball(o.x, o.y, o.z, 0.085, o.c.map(v => Math.min(255, v * glint)), pop);
+  }
+  const gp = clamp((ts - 7.2) / 2.2, 0, 1);                                    // ghirlanda aurie, desenată de jos în sus
+  if (gp > 0) for (let i = 0; i < 1100 * gp; i++) {
+    const s = i / 1100, y = 0.45 + s * 2.05, a = s * 3.6 * TAU + 0.6, r = envelope(y) * 0.95 + 0.02;
+    const sag = 0.05 * Math.pow(Math.sin(s * 3.6 * TAU * 2), 2);
+    if (!proj(rotX(Math.cos(a) * r, Math.sin(a) * r), y - sag, rotZ(Math.cos(a) * r, Math.sin(a) * r))) continue;
+    const sh = 0.6 + 0.4 * Math.sin(s * 80 - T * 4);
+    put(P.cx, P.cy, P.z - 0.02, sh > 0.85 ? '*' : '~', 255 * sh, 205 * sh, 70 * sh);
+  }
+  if (ts > 8) for (const l of LIGHTS) {                                       // luminițele
+    if (l.s > (ts - 8) / 1.5) continue;
+    let on, c;
+    if (mode === 0) { on = (Math.floor(T * 4) + l.k) % 4 !== 0; c = LCOL[l.k % LCOL.length]; }
+    else if (mode === 1) { on = Math.sin(T * 3 + l.k * 1.7) > -0.2; c = LCOL[(l.k + Math.floor(T)) % LCOL.length]; }
+    else { on = true; c = LCOL[Math.floor(l.s * 5 + T * 2) % LCOL.length]; }
+    if (!proj(rotX(l.x, l.z), l.y, rotZ(l.x, l.z))) continue;
+    put(P.cx, P.cy, P.z - 0.04, on ? '*' : '.', on ? c[0] : c[0] * 0.3, on ? c[1] : c[1] * 0.3, on ? c[2] : c[2] * 0.3);
+  }
+  const sp = easeOutBack((ts - 9.6) / 0.6);                                   // steaua din vârf
+  if (sp > 0 && proj(0, HT + 0.12, 0)) {
+    const R = 0.24 * sp * FL / P.z * HH, cx0 = P.px, cy0 = P.py, rot = Math.sin(T * 0.8) * 0.15;
+    const flash = T - shakeT < 1 ? 1.25 : 1;
+    const x0 = Math.floor((cx0 - R * 2.2) / cw), x1 = Math.floor((cx0 + R * 2.2) / cw), y0 = Math.floor((cy0 - R * 2.2) / chh), y1 = Math.floor((cy0 + R * 2.2) / chh);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const u = ((cx + 0.5) * cw - cx0) / R, v = (cy0 - (cy + 0.5) * chh) / R, r = Math.hypot(u, v);
+      const a = Math.atan2(v, u) - Math.PI / 2 - rot, f = (a / TAU * 5 % 1 + 1) % 1;
+      const edge = mix(0.42, 1, Math.pow(Math.abs(f - 0.5) * 2, 1.6));           // cinci colțuri
+      if (r < edge) { const k = (0.75 + 0.25 * (1 - r)) * flash; put(cx, cy, P.z - 0.3, r < 0.35 ? '@' : r < 0.7 ? '#' : '*', Math.min(255, 255 * k), Math.min(255, 215 * k), 80 * k); }
+      else {                                                                     // razele care strălucesc
+        const ra = (Math.atan2(v, u) + TAU) % (Math.PI / 4), pulse = 1.5 + 0.5 * Math.sin(T * 3);
+        if (r < pulse * (1.3 + 0.4 * sp) && Math.min(ra, Math.PI / 4 - ra) < 0.06 / r * 2) {
+          const k = (1 - r / (pulse * 1.7)) * flash;
+          const dir = Math.round(((Math.atan2(v, u) + TAU) % Math.PI) / (Math.PI / 4)) % 4;
+          put(cx, cy, P.z - 0.2, '-/|\\'[dir], 255 * k, 230 * k, 140 * k);
+        }
+      }
+    }
+  }
+}
+
+// ---------- ninsoarea ----------
+const SNOW = Array.from({ length: 380 }, () => ({ x: (rnd() * 2 - 1) * 4, y: rnd() * 4.2, z: (rnd() * 2 - 1) * 3, v: 0.22 + rnd() * 0.3, ph: rnd() * TAU }));
+function drawSnow(dt) {
+  for (const f of SNOW) {
+    f.y -= f.v * dt * (1 + burst); f.x += Math.sin(T * 0.7 + f.ph) * 0.12 * dt + 0.04 * dt;
+    if (f.y < 0) { f.y = 4.2; f.x = (rnd() * 2 - 1) * 4; }
+    if (f.x > 4) f.x -= 8;
+    if (!proj(f.x, f.y, f.z)) continue;
+    const near = clamp(1.4 - P.z / 5, 0.3, 1);
+    put(P.cx, P.cy, P.z, near > 0.8 ? '*' : near > 0.5 ? '+' : '.', 220 * near + 30, 230 * near + 25, 255 * near);
+  }
+  burst = Math.max(0, burst - dt * 0.8);
+}
+
+// ---------- mesajul ----------
+const MSG = 'C R Ă C I U N   F E R I C I T';
+function drawMessage() {
+  const ts = T - T0; if (ts < 11) return;
+  const row = Math.max(2, Math.round(rows * 0.07)), start = Math.round((cols - MSG.length) / 2);
+  for (let i = 0; i < MSG.length; i++) {
+    if (MSG[i] === ' ') continue;
+    const a = clamp((ts - 11 - i * 0.07) / 0.5, 0, 1); if (a <= 0) continue;
+    const red = (i / 2 | 0) % 2, tw = 0.85 + 0.15 * Math.sin(T * 3 + i);
+    put(start + i, row, -1, MSG[i], (red ? 255 : 255) * a * tw, (red ? 90 : 215) * a * tw, (red ? 100 : 90) * a * tw);
+  }
+}
+
+// ---------- desenarea pe ecran ----------
+const STYLE = new Map();
+function style(r, g, b) {
+  const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+  let s = STYLE.get(key); if (!s) { s = `rgb(${r & 248},${g & 248},${b & 248})`; STYLE.set(key, s); }
+  return s;
+}
+function render() {
+  ctx.fillStyle = '#02040a'; ctx.fillRect(0, 0, W, H);
+  ctx.font = fs + 'px ' + FONT; ctx.textBaseline = 'top';
+  for (const s of STARS) {
+    if (Z[s.i] !== Infinity) continue;
+    const b = 0.5 + 0.5 * Math.sin(T * s.sp + s.ph), v = Math.round(40 + 110 * b);
+    ctx.fillStyle = style(v, v, v + 30);
+    ctx.fillText(b > 0.93 ? '+' : '.', (s.i % cols) * cw, Math.floor(s.i / cols) * chh);
+  }
+  for (let i = 0, n = Z.length; i < n; i++) {
+    if (Z[i] === Infinity) continue;
+    ctx.fillStyle = style(CR[i], CG[i], CB[i]);
+    ctx.fillText(String.fromCharCode(OV[i]), (i % cols) * cw, Math.floor(i / cols) * chh);
+  }
+}
+
+// ---------- atingeri ----------
+let T = 0, T0 = 0, shakeT = -9, burst = 0, mode = 0, touched = false;
+const drag = { on: false, x: 0, moved: 0, t: 0 };
+cv.addEventListener('pointerdown', e => { drag.on = true; drag.x = e.clientX; drag.moved = 0; drag.t = T; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!drag.on) return;
+  const dx = e.clientX - drag.x; drag.x = e.clientX; drag.moved += Math.abs(dx);
+  ANG -= dx * 0.008; SPIN = -dx * 0.008 / Math.max(0.016, 0.033);
+});
+cv.addEventListener('pointerup', () => {
+  drag.on = false;
+  if (drag.moved < 8 && T - drag.t < 0.5) shakeTree();
+  touched = true;
+});
+function shakeTree() {
+  shakeT = T; burst = 2.5; mode = (mode + 1) % 3;
+  for (let i = 0; i < 50; i++) SNOW[Math.floor(rnd() * SNOW.length)].y = 0.5 + rnd() * 2.4;
+}
+const hintEl = document.getElementById('hint');
+let hintText = null;
+function hint(s) {
+  if (s === hintText) return; hintText = s;
+  hintEl.classList.remove('show');
+  if (s) setTimeout(() => { if (hintText === s) { hintEl.textContent = s; hintEl.classList.add('show'); } }, 350);
+}
+function restart() { T0 = T; }
+document.getElementById('again').addEventListener('click', restart);
+
+// ---------- bucla ----------
+let last = 0, slow = 0, frames = 0, visible = true;
+layout();
+new ResizeObserver(() => layout()).observe(cv);
+new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(cv);
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!visible || now - last < 30) return;
+  if (!(W > 0 && H > 0)) { layout(); if (!(W > 0 && H > 0)) return; }
+  const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; T += dt;
+  const t0 = performance.now();
+  if (!drag.on) { SPIN += (0.3 - SPIN) * (1 - Math.exp(-1.5 * dt)); ANG += SPIN * dt; }
+  CA = Math.cos(ANG); SA = Math.sin(ANG);
+  if (EMBED) { if (T - T0 > 13 && T - shakeT > 4) shakeTree(); if (T - T0 > 22) restart(); }
+  camera(); Z.fill(Infinity);
+  drawTree(); drawDecor(); drawSnow(dt); drawMessage();
+  render();
+  hint(!touched && T - T0 > 12 ? (matchMedia('(hover: hover)').matches ? 'trage ca să rotești bradul · dă clic ca să-l scuturi' : 'trage ca să rotești bradul · atinge-l ca să-l scuturi') : '');
+  slow += performance.now() - t0;
+  if (++frames === 40) { if (slow / 40 > 38 && QUALITY < 1.7) { QUALITY *= 1.15; layout(); } frames = 0; slow = 0; }
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

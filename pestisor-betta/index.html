@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Peștișorul betta · ASCII cu suflet</title>
+<script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');</script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    height: 100%; background: #000; overflow: hidden; color: #c9d1d9;
+    font-family: Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace;
+  }
+  #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; cursor: crosshair; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  .back, #color {
+    pointer-events: auto; position: absolute; top: calc(10px + env(safe-area-inset-top)); color: #8b949e;
+    text-decoration: none; font-family: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; padding: 8px 10px;
+  }
+  .back { left: 8px; }
+  #color { right: 8px; }
+  .back:hover, #color:hover { color: #e6edf3; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center;
+    font-size: 14px; color: #e6edf3; opacity: 0; transition: opacity 0.8s; letter-spacing: 0.04em;
+    text-shadow: 0 0 10px #000, 0 0 4px #000; padding: 0 16px;
+  }
+  .show { opacity: 1 !important; }
+  .embed #ui { display: none; }
+  .embed #stage { cursor: default; }
+</style>
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="Un pește betta desenat din litere înoată într-un acvariu întunecat; atinge apa ca să-i dai de mâncare"></canvas>
+<div id="ui">
+  <a class="back" href="../">← toate</a>
+  <button id="color" type="button" title="altă culoare">✦ altă culoare</button>
+  <div id="hint" role="status"></div>
+</div>
+<script>
+'use strict';
+// pestisor_betta.js
+// Un pește betta 3D făcut din mii de puncte: corpul, coada uriașă și aripioarele.
+// Fiecare punct cade într-o căsuță a ecranului; cât de luminat e alege litera, iar cel mai apropiat câștigă.
+// Atinge apa și cade o firimitură de mâncare: peștele vine după ea.
+
+const TAU = Math.PI * 2;
+const RAMP = ".,-~:;=!*#$@";
+const FONT = 'Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace';
+const FL = 1.6;
+const EMBED = document.documentElement.classList.contains('embed');
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const approach = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const rnd = Math.random;
+function norm3(x, y, z) { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+function angleTo(a, b, rate, dt) { const d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI; return a + d * (1 - Math.exp(-rate * dt)); }
+const JIT = Float32Array.from({ length: 60000 }, () => rnd());          // mici abateri, ca să nu iasă dungi regulate
+
+// ---------- culorile peștilor ----------
+const PALS = [
+  { name: 'albastru regal', body: [45, 95, 240], belly: [110, 150, 255], fin: [160, 70, 225], edge: [255, 95, 150], sheen: [120, 225, 255] },
+  { name: 'flacără', body: [220, 45, 45], belly: [255, 130, 90], fin: [245, 100, 35], edge: [255, 215, 90], sheen: [255, 205, 130] },
+  { name: 'turcoaz și aur', body: [25, 165, 175], belly: [130, 225, 215], fin: [235, 175, 45], edge: [255, 240, 160], sheen: [185, 255, 240] },
+  { name: 'galaxie', body: [40, 60, 160], belly: [80, 100, 210], fin: [70, 120, 235], edge: [230, 240, 255], sheen: [170, 205, 255], stars: true },
+  { name: 'bomboană roz', body: [245, 140, 195], belly: [255, 205, 225], fin: [205, 155, 255], edge: [255, 250, 255], sheen: [255, 220, 255] },
+  { name: 'smarald', body: [30, 155, 95], belly: [125, 215, 155], fin: [205, 45, 75], edge: [255, 130, 125], sheen: [165, 255, 205] },
+];
+
+// ---------- grila de litere ----------
+const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+let W, H, HH, cols, rows, cw, chh, fs, Z, OV, CR, CG, CB, QUALITY = 1;
+function layout() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; HH = H * 0.5;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fs = clamp(Math.round(Math.sqrt(W * H / (0.672 * (EMBED ? 6000 : 11000))) * QUALITY), 7, 20);
+  ctx.font = fs + 'px ' + FONT;
+  cw = ctx.measureText('M').width; chh = Math.round(fs * 1.12);
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / chh);
+  const n = cols * rows;
+  Z = new Float32Array(n); OV = new Uint16Array(n);
+  CR = new Uint8ClampedArray(n); CG = new Uint8ClampedArray(n); CB = new Uint8ClampedArray(n);
+}
+function put(cx, cy, d, ch, r, g, b) {
+  if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return;
+  const i = cy * cols + cx; if (d >= Z[i]) return;
+  Z[i] = d; OV[i] = typeof ch === 'number' ? ch : ch.charCodeAt(0); CR[i] = r; CG[i] = g; CB[i] = b;
+}
+
+// ---------- camera ----------
+const C = { ex: 0, ey: 0, ez: -4, fx: 0, fy: 0, fz: 1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
+let VIEW = { hw: 2, hh: 1.4 };                       // jumătate din lățimea / înălțimea apei văzute la z = 0
+function camera() {
+  const asp = W / H, D = Math.max(1.05 * FL, 1.55 * FL / asp);
+  C.ex = Math.sin(T * 0.11) * 0.25; C.ey = 0.15; C.ez = -D;
+  const [fx, fy, fz] = norm3(-C.ex * 0.6, -0.15, D);
+  const [rx, ry, rz] = norm3(fz, 0, -fx);
+  Object.assign(C, { fx, fy, fz, rx, ry, rz, ux: fy * rz - fz * ry, uy: fz * rx - fx * rz, uz: fx * ry - fy * rx });
+  VIEW = { hw: D * asp / FL, hh: D / FL };
+}
+const P = { px: 0, py: 0, cx: 0, cy: 0, z: 0 };
+function proj(x, y, z) {
+  const dx = x - C.ex, dy = y - C.ey, dz = z - C.ez;
+  const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) return false;
+  P.px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+  P.py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+  P.cx = Math.floor(P.px / cw); P.cy = Math.floor(P.py / chh); P.z = zf;
+  return true;
+}
+function screenToWater(sx, sy) {                    // unde cade degetul pe planul apei din fața peștelui
+  const ux = (sx - W * 0.5) / HH / FL, uy = (HH - sy) / HH / FL;
+  const dx = C.fx + C.rx * ux + C.ux * uy, dy = C.fy + C.ry * ux + C.uy * uy, dz = C.fz + C.rz * ux + C.uz * uy;
+  const t = -C.ez / dz; return [C.ex + dx * t, C.ey + dy * t];
+}
+
+// ---------- peștele ----------
+const fish = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ph: 0, speed: 0, pal: 0, next: 0, trans: -1, born: 0, wig: 0 };
+const LIGHT = norm3(-0.45, 0.8, -0.55);
+let PAL = PALS[0], NEXTPAL = PALS[0];
+const bodyR = s => 0.215 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.12 + 0.88 * s))), 0.65);
+
+function drawFish() {
+  const F = fish, cy = Math.cos(F.yaw), sy = Math.sin(F.yaw), cp = Math.cos(F.pitch), sp = Math.sin(F.pitch);
+  const ph = F.ph, form = smooth((T - F.born) / 2.2);                       // la început: sclipiri care se adună
+  const tr = F.trans >= 0 ? Math.sin(Math.PI * F.trans) : 0, scatter = Math.max(1 - form, tr);
+  const pal = PAL, wig = F.wig;
+  let k = 0;
+  const flip = Math.cos(F.yaw) >= 0 ? 1 : -1;
+  const RAY = [45, 47, 124, 92];                                            // liniuțe: - / | și backslash
+  const rayCh = (dx, dy) => { let a = Math.atan2(dy, dx * flip); if (a < 0) a += Math.PI; return RAY[Math.round(a / (Math.PI / 4)) % 4]; };
+  const bendAt = x => (0.075 + 0.05 * wig) * Math.pow((0.55 - x) / 1.1, 1.5) * Math.sin(ph - x * 3.2);
+
+  function emit(lx, ly, lz, nx, ny, nz, r, g, b, two, glow, ch) {
+    k = (k + 3) % 59997;
+    if (scatter > 0.001) {
+      const a = JIT[k] - 0.5, c = JIT[k + 1] - 0.5, d = JIT[k + 2] - 0.5;
+      lx += a * scatter * 0.7; ly += c * scatter * 0.5; lz += d * scatter * 0.4;
+      if (JIT[k + 2] < scatter * 0.8) return;                                   // cât e împrăștiat, se văd doar o parte din puncte
+    }
+    const x1 = lx * cp - ly * sp, y1 = lx * sp + ly * cp;
+    const wx = F.x + x1 * cy + lz * sy, wy = F.y + y1, wz = F.z - x1 * sy + lz * cy;
+    const dx = wx - C.ex, dy = wy - C.ey, dz = wz - C.ez;
+    const zf = dx * C.fx + dy * C.fy + dz * C.fz; if (zf < 0.1) return;
+    const px = W * 0.5 + (dx * C.rx + dy * C.ry + dz * C.rz) / zf * FL * HH;
+    const py = HH - (dx * C.ux + dy * C.uy + dz * C.uz) / zf * FL * HH;
+    const cx = (px / cw) | 0, cyy = (py / chh) | 0;
+    if (px < 0 || py < 0 || cx >= cols || cyy >= rows) return;
+    const i = cyy * cols + cx; if (zf >= Z[i]) return;
+    const nx1 = nx * cp - ny * sp, ny1 = nx * sp + ny * cp;
+    let Nx = nx1 * cy + nz * sy, Ny = ny1, Nz = -nx1 * sy + nz * cy;
+    const il = 1 / Math.hypot(dx, dy, dz);
+    let vd = -(Nx * dx + Ny * dy + Nz * dz) * il;
+    if (two && vd < 0) { Nx = -Nx; Ny = -Ny; Nz = -Nz; vd = -vd; }             // aripioarele: lumina pe ambele fețe
+    const dif = Math.max(0, Nx * LIGHT[0] + Ny * LIGHT[1] + Nz * LIGHT[2]);
+    const rim = Math.pow(1 - Math.max(0, vd), 2);
+    let lum = clamp(0.12 + 0.62 * dif + 0.28 * rim + glow + (two ? 0.24 : 0), 0, 1);
+    let R = r + pal.sheen[0] * rim * 0.35, G = g + pal.sheen[1] * rim * 0.35, B = b + pal.sheen[2] * rim * 0.35;
+    const spark = scatter > 0.15 && JIT[k + 1] > 0.94;                          // sclipiri în timpul transformării
+    if (spark) { R = 255; G = 245; B = 220; lum = 0.7; }
+    Z[i] = zf;
+    OV[i] = spark ? (JIT[k] > 0.5 ? 42 : 43) : ch && scatter < 0.3 ? ch : RAMP.charCodeAt(Math.min(11, (lum * 12) | 0));
+    const sh = 0.42 + 0.85 * lum;
+    CR[i] = R * sh; CG[i] = G * sh; CB[i] = B * sh;
+  }
+
+  // corpul: un fus turtit, care se unduiește spre coadă
+  for (let i = 0; i < 66; i++) for (let j = 0; j < 46; j++) {
+    const s = (i + JIT[i * 46 + j]) / 66, a = (j + JIT[(i * 46 + j) * 2 + 7]) / 46 * TAU;
+    const x = -0.55 + 1.1 * s, r = bodyR(s), ca = Math.cos(a), sa = Math.sin(a);
+    const ly = r * 1.2 * sa - 0.02, lz = r * 0.78 * ca + bendAt(x);
+    const nx = s > 0.82 ? (s - 0.82) * 5 : s < 0.12 ? -0.25 : 0;
+    let col = mix3(pal.body, pal.fin, Math.pow(1 - s, 2.2) * 0.75);
+    if (sa < -0.2) col = mix3(col, pal.belly, Math.min(1, (-sa - 0.2) * 1.4));
+    const scale = 0.06 * Math.sin(s * 70 + a * 9) * Math.sin(a * 11 - s * 30);
+    emit(x, ly, lz, nx, sa / 1.2, ca / 0.78, col[0], col[1], col[2], false, scale);
+  }
+  // coada: un evantai mare care faldurează
+  const tb = bendAt(-0.55), swing = 0.28 * Math.sin(ph - 1.7) * (1 + wig);
+  for (let i = 0; i < 62; i++) for (let j = 0; j < 118; j++) {
+    const u = (i + JIT[(i * 118 + j) % 59000]) / 62, v = -1 + 2 * (j + JIT[(i * 118 + j + 777) % 59000]) / 118;
+    const th = Math.PI + v * 1.22;
+    const R = 0.98 * (0.8 + 0.2 * Math.cos(v * 1.5)) * (1 + 0.045 * Math.sin(v * 13 + 0.7) * u);
+    const rr = u * R, wave = 0.17 * Math.pow(u, 1.4) * Math.sin(3.4 * u - ph * 0.8 + v * 1.3);
+    const g = 0.17 * (1.4 * Math.pow(u, 0.4) * Math.sin(3.4 * u - ph * 0.8 + v * 1.3) + 3.4 * Math.pow(u, 1.4) * Math.cos(3.4 * u - ph * 0.8 + v * 1.3)) / R;
+    const lx = -0.55 + Math.cos(th) * rr * 0.92, ly = v * 0.08 * (1 - u) + Math.sin(th) * rr - 0.1 * u * u;
+    const lz = tb + wave + rr * swing;
+    let col = mix3(pal.fin, pal.edge, Math.pow(u, 1.7));
+    if (pal.stars && JIT[(i * 118 + j + 333) % 59000] > 0.975) col = [255, 255, 255];
+    const ray = Math.cos(v * 26);
+    emit(lx, ly, lz, -g * Math.cos(th) - swing, -g * Math.sin(th), 1, col[0], col[1], col[2], true, 0.14 * ray - 0.02, ray > 0.55 && u > 0.12 ? rayCh(Math.cos(th), Math.sin(th)) : 0);
+  }
+  // aripioara de pe spate
+  for (let i = 0; i < 36; i++) for (let j = 0; j < 26; j++) {
+    const s = 0.2 + 0.58 * (i + JIT[i * 26 + j + 4000]) / 36, u = (j + JIT[i * 26 + j + 5000]) / 26;
+    const x = -0.55 + 1.1 * s, h = 0.5 * Math.pow(Math.sin(Math.PI * (s - 0.2) / 0.58), 0.6);
+    const lx = x - u * (0.22 + 0.55 * (0.78 - s)), ly = bodyR(s) * 1.2 - 0.03 + u * h;
+    const lz = bendAt(x) + 0.06 * u * Math.sin(5 * s - ph * 0.7 + u * 2);
+    const col = mix3(pal.fin, pal.edge, Math.pow(u, 1.5));
+    const ray = Math.cos(s * 75);
+    emit(lx, ly, lz, 0, 0.15, 1, col[0], col[1], col[2], true, 0.12 * ray - 0.02, ray > 0.5 && u > 0.15 ? rayCh(-(0.22 + 0.55 * (0.78 - s)), h) : 0);
+  }
+  // aripioara de dedesubt, lungă
+  for (let i = 0; i < 42; i++) for (let j = 0; j < 26; j++) {
+    const s = 0.06 + 0.56 * (i + JIT[i * 26 + j + 8000]) / 42, u = (j + JIT[i * 26 + j + 9500]) / 26;
+    const x = -0.55 + 1.1 * s, h = 0.55 * Math.pow(Math.sin(Math.PI * (s - 0.06) / 0.56), 0.6);
+    const lx = x - u * (0.3 + 0.45 * (0.62 - s)), ly = -bodyR(s) * 1.2 + 0.02 - u * h;
+    const lz = bendAt(x) + 0.07 * u * Math.sin(4 * s - ph * 0.7 + u * 2.5);
+    const col = mix3(pal.fin, pal.edge, Math.pow(u, 1.4));
+    const ray = Math.cos(s * 65);
+    emit(lx, ly, lz, 0, -0.15, 1, col[0], col[1], col[2], true, 0.12 * ray - 0.02, ray > 0.5 && u > 0.15 ? rayCh(-(0.3 + 0.45 * (0.62 - s)), -h) : 0);
+  }
+  // mustățile de sub burtă și aripioarele mici de pe laterale
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 34; i++) for (let w = 0; w < 3; w++) {
+      const u = i / 34, x = 0.17;
+      emit(x - u * 0.2, -bodyR(0.66) * 1.2 - u * 0.45, side * (0.04 + w * 0.012) + 0.04 * Math.sin(ph + u * 3), 0, 0, 1,
+           pal.edge[0], pal.edge[1], pal.edge[2], true, 0.05);
+    }
+    const r0 = bodyR(0.72);
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 14; j++) {
+      const u = (i + 0.5) / 12, v = (j + 0.5) / 14, a = -0.6 - v * 1.4, rr = u * 0.2;
+      const lx = 0.24 + Math.cos(a) * rr, ly = -0.05 + Math.sin(a) * rr;
+      const lz = side * (r0 * 0.78 + 0.02 + rr * (0.35 + 0.3 * Math.sin(ph * 2.3 + u * 2)));
+      const col = mix3(pal.fin, pal.edge, u);
+      emit(lx, ly, lz, 0, 0, side, col[0], col[1], col[2], true, 0.05);
+    }
+  }
+  // ochiul (cel care se vede)
+  if (form > 0.8) for (const side of [-1, 1]) {
+    const r = bodyR(0.86), lx = 0.4, ly = 0.04, lz = side * r * 0.78 * 0.9;
+    const x1 = lx * cp - ly * sp, y1 = lx * sp + ly * cp;
+    const wx = F.x + x1 * cy + lz * sy, wy = F.y + y1, wz = F.z - x1 * sy + lz * cy;
+    const nzW = -0 * sy + side * cy, nxW = side * sy;                          // normala ochiului în lume
+    if (nxW * (wx - C.ex) + nzW * (wz - C.ez) > 0) continue;
+    if (proj(wx, wy, wz)) { put(P.cx, P.cy, P.z - 0.1, '@', 25, 20, 35); put(P.cx + (Math.cos(F.yaw) >= 0 ? -1 : 1), P.cy, P.z - 0.1, '(', 235, 240, 255); }
+  }
+}
+function snout() {
+  const F = fish, cy = Math.cos(F.yaw), sy = Math.sin(F.yaw), cp = Math.cos(F.pitch), sp = Math.sin(F.pitch);
+  const x1 = 0.56 * cp, y1 = 0.56 * sp;
+  return [F.x + x1 * cy, F.y + y1, F.z - x1 * sy];
+}
+
+// ---------- apa: bule, firimituri, plancton, alge ----------
+let PARTS = [], FOOD = [];
+const PLANK = Array.from({ length: 110 }, () => ({ x: rnd() * 2 - 1, y: rnd() * 2 - 1, z: rnd() * 3 - 0.5, ph: rnd() * TAU }));
+const WEED = Array.from({ length: 9 }, (_, i) => ({ u: (i + 0.3 + rnd() * 0.4) / 9, h: 0.15 + rnd() * 0.2, ph: rnd() * TAU, g: 0.7 + rnd() * 0.5 }));
+function emitP(kind, x, y, z, vx, vy, life) { PARTS.push({ kind, x, y, z, vx, vy, born: T, life }); }
+
+function drawWater() {
+  for (let x = 0; x < cols; x++) {                                           // suprafața apei, sus
+    const v = Math.sin(x * 0.21 + T * 1.3) + Math.sin(x * 0.07 - T * 0.6);
+    put(x, 0, 95, v > 0.9 ? '~' : v < -0.9 ? '_' : '-', 60, 110, 170);
+  }
+  for (const w of WEED) {                                                    // algele de pe fund
+    const bx = w.u * cols, n = Math.round(rows * w.h);
+    for (let k = 0; k < n; k++) {
+      const t = k / n, sway = Math.sin(T * 0.9 * w.g + w.ph + t * 2.5) * t * t * 3;
+      const ch = sway > 0.6 ? '/' : sway < -0.6 ? '\\' : k % 2 ? ')' : '(';
+      put(Math.round(bx + sway), rows - 1 - k, 80, ch, 30 + 30 * t, 110 + 70 * t, 70 + 30 * t);
+    }
+  }
+  for (let x = 0; x < cols; x++) {                                           // nisipul
+    const n = Math.sin(x * 1.7) * Math.sin(x * 0.37);
+    put(x, rows - 1, 85, n > 0.3 ? 'o' : n > -0.2 ? '_' : '.', 150, 130, 90);
+  }
+  for (const p of PLANK) {
+    const x = p.x * VIEW.hw * 1.2 + Math.sin(T * 0.2 + p.ph) * 0.2, y = p.y * VIEW.hh * 1.1 + ((T * 0.03 + p.ph) % 0.4), z = p.z;
+    if (!proj(x, y, z)) continue;
+    const b = 0.5 + 0.5 * Math.sin(T * 1.3 + p.ph);
+    put(P.cx, P.cy, P.z, b > 0.8 ? '+' : '.', 70 + 90 * b, 110 + 90 * b, 150 + 80 * b);
+  }
+}
+
+function drawParts(dt) {
+  PARTS = PARTS.filter(p => T - p.born < p.life && p.y < VIEW.hh + 0.5);
+  for (const p of PARTS) {
+    const a = (T - p.born) / p.life, f = 1 - a;
+    p.x += (p.vx + (p.kind === 'bubble' ? Math.sin((T - p.born) * 4 + p.born) * 0.15 : 0)) * dt; p.y += p.vy * dt;
+    if (!proj(p.x, p.y, p.z)) continue;
+    if (p.kind === 'bubble') put(P.cx, P.cy, P.z, a < 0.3 ? '.' : a < 0.7 ? 'o' : 'O', 150 * f + 80, 200 * f + 50, 255 * f);
+    else if (p.kind === 'heart') { put(P.cx, P.cy, P.z - 0.5, '<', 255 * f, 110 * f, 150 * f); put(P.cx + 1, P.cy, P.z - 0.5, '3', 255 * f, 110 * f, 150 * f); }
+    else put(P.cx, P.cy, P.z - 0.3, a < 0.3 ? '*' : a < 0.7 ? '+' : '.', 255 * f, 235 * f, 170 * f);
+  }
+  for (const f of FOOD) if (proj(f.x, f.y, 0)) put(P.cx, P.cy, P.z - 0.1, f.y > f.y0 - 0.05 ? '*' : 'o', 240, 170, 90);
+}
+
+// ---------- cum înoată ----------
+const ptr = { x: 0, y: 0, last: -99 };
+let wander = { x: 0, y: 0, until: 0 }, fed = 0, autoFood = 0, autoColor = 0;
+function update(dt) {
+  camera();
+  const F = fish, bx = Math.max(0, VIEW.hw - 1.1), by = Math.max(0.2, VIEW.hh - 0.75);
+  if (T > wander.until) wander = { x: (rnd() * 2 - 1) * bx, y: (rnd() * 2 - 1) * by * 0.7, until: T + 4 + rnd() * 3 };
+  let tx = wander.x, ty = wander.y, eager = 0.5;
+  const food = FOOD.find(f => f.y < VIEW.hh);
+  if (food) { tx = food.x - Math.cos(F.yaw) * 0.5; ty = food.y; eager = 1.3; }
+  else if (T - ptr.last < 2.5) { const w = screenToWater(ptr.x, ptr.y); tx = w[0]; ty = w[1]; eager = 0.9; }
+  tx = clamp(tx, -bx, bx); ty = clamp(ty, -by, by);
+  if (!food) tx += 0.4 * (Math.cos(F.yaw) >= 0 ? 1 : -1);                    // coada e lungă: ține tot peștele în cadru
+  const dx = tx - F.x, dy = ty - F.y, dist = Math.hypot(dx, dy);
+  const want = Math.min(1, dist * 1.5) * eager;
+  F.speed = approach(F.speed, want, 2.5, dt);
+  if (dist > 0.02) { F.x += dx / dist * F.speed * 0.75 * dt; F.y += dy / dist * F.speed * 0.75 * dt; }
+  F.z = Math.sin(T * 0.3) * 0.25;
+  const face = Math.abs(dx) > 0.15 ? (dx > 0 ? 0 : Math.PI) : F.face ?? 0; F.face = face;
+  F.yaw = angleTo(F.yaw, face + 0.38 * Math.sin(T * 0.37), 2.2, dt);               // puțin din trei sferturi, ca să se vadă 3D
+  F.pitch = approach(F.pitch, clamp(dy * 0.8, -0.35, 0.35) * Math.min(1, F.speed * 2) * (Math.cos(F.yaw) >= 0 ? 1 : -1), 3, dt);
+  F.ph += dt * (3 + 9 * F.speed + 6 * F.wig);
+  F.wig = approach(F.wig, 0, 1.5, dt);
+  // firimiturile cad încet; când ajung la gură, dispar
+  const sn = snout();
+  for (const f of FOOD) {
+    f.y -= dt * 0.18; f.x += Math.sin(T * 2 + f.y0) * 0.002;
+    if (Math.hypot(f.x - sn[0], f.y - sn[1]) < 0.17) {
+      f.eaten = true; fed++; F.wig = 1;
+      for (let k = 0; k < 4; k++) emitP('heart', sn[0] + (rnd() - 0.5) * 0.3, sn[1] + 0.2, 0, (rnd() - 0.5) * 0.2, 0.35 + k * 0.08, 1.8);
+      for (let k = 0; k < 6; k++) emitP('bubble', sn[0], sn[1], sn[2], (rnd() - 0.5) * 0.3, 0.4 + rnd() * 0.4, 2.5);
+    }
+  }
+  FOOD = FOOD.filter(f => !f.eaten && f.y > -VIEW.hh - 0.2);
+  if (rnd() < dt * 1.6) emitP('bubble', (rnd() * 2 - 1) * VIEW.hw, -VIEW.hh, 0.6, 0, 0.35 + rnd() * 0.25, 9);   // bule de la fund
+  if (F.trans >= 0) {                                                        // transformarea într-un alt pește
+    F.trans += dt / 1.6;
+    if (F.trans > 0.5 && PAL !== NEXTPAL) PAL = NEXTPAL;
+    if (F.trans >= 1) F.trans = -1;
+  }
+  if (EMBED) {
+    if (T > autoFood) { autoFood = T + 3.2; drop((rnd() * 1.6 - 0.8) * VIEW.hw, VIEW.hh * 0.9); }
+    if (T > autoColor) { autoColor = T + 8; if (T > 3) recolor(); }
+  }
+  hint(fed === 0 && T > 3 ? (matchMedia('(hover: hover)').matches ? 'dă clic în apă ca să-i dai de mâncare' : 'atinge apa ca să-i dai de mâncare') : T - colorT < 2.5 ? 'betta · ' + NEXTPAL.name : '');
+}
+function drop(x, y) { FOOD.push({ x, y, y0: y }); if (FOOD.length > 6) FOOD.shift(); }
+let colorT = -9;
+function recolor() {
+  if (fish.trans >= 0) return;
+  let n; do n = Math.floor(rnd() * PALS.length); while (PALS[n] === PAL);
+  NEXTPAL = PALS[n]; fish.trans = 0; colorT = T + 0.8;
+  const sn = snout(); for (let k = 0; k < 14; k++) emitP('spark', sn[0] - 0.6 + rnd() * 1.2, sn[1] - 0.5 + rnd(), 0, (rnd() - 0.5) * 0.6, (rnd() - 0.3) * 0.6, 1.2);
+}
+
+// ---------- desenarea ----------
+const STYLE = new Map();
+function style(r, g, b) {
+  const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+  let s = STYLE.get(key); if (!s) { s = `rgb(${r & 248},${g & 248},${b & 248})`; STYLE.set(key, s); }
+  return s;
+}
+function render() {
+  ctx.fillStyle = '#000308'; ctx.fillRect(0, 0, W, H);
+  ctx.font = fs + 'px ' + FONT; ctx.textBaseline = 'top';
+  for (let i = 0, n = Z.length; i < n; i++) {
+    if (Z[i] === Infinity) continue;
+    ctx.fillStyle = style(CR[i], CG[i], CB[i]);
+    ctx.fillText(String.fromCharCode(OV[i]), (i % cols) * cw, Math.floor(i / cols) * chh);
+  }
+}
+
+// ---------- texte și atingeri ----------
+const hintEl = document.getElementById('hint');
+let hintText = null;
+function hint(s) {
+  if (s === hintText) return; hintText = s;
+  hintEl.classList.remove('show');
+  if (s) setTimeout(() => { if (hintText === s) { hintEl.textContent = s; hintEl.classList.add('show'); } }, 350);
+}
+cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.last = T; });
+cv.addEventListener('pointerdown', e => {
+  const r = cv.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; ptr.last = T;
+  const w = screenToWater(ptr.x, ptr.y); drop(w[0], Math.min(w[1] + 0.3, VIEW.hh * 0.95));
+});
+document.getElementById('color').addEventListener('click', recolor);
+
+// ---------- bucla ----------
+let T = 0, last = 0, slow = 0, frames = 0, visible = true;
+layout(); camera();
+fish.x = -0.2; fish.born = 0.3;
+new ResizeObserver(() => layout()).observe(cv);
+new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(cv);
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!visible || now - last < 30) return;
+  if (!(W > 0 && H > 0)) { layout(); if (!(W > 0 && H > 0)) return; }
+  const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; T += dt;
+  const t0 = performance.now();
+  update(dt);
+  Z.fill(Infinity);
+  drawFish(); drawParts(dt); drawWater();
+  render();
+  slow += performance.now() - t0;
+  if (++frames === 40) { if (slow / 40 > 38 && QUALITY < 1.7) { QUALITY *= 1.15; layout(); } frames = 0; slow = 0; }
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
