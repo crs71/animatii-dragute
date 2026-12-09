@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Animații drăguțe · ASCII</title>
+<meta name="description" content="Mici scene 3D desenate doar din litere: un buchet de trandafiri, o pisicuță într-o ceașcă și o grădină în care plantezi flori. Merg direct în browser, și pe telefon.">
+<meta property="og:title" content="Animații drăguțe · ASCII">
+<meta property="og:description" content="Scene 3D desenate doar din litere, care rulează direct în browser.">
+<meta name="theme-color" content="#05060a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2305060a'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' font-weight='700' text-anchor='middle' fill='%23ff7896'%3E@%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #05060a; --panel: #0b0e14; --line: #1a1f2a; --text: #ecf0f5; --muted: #8b94a3; --dim: #4a5262;
+    --pink: #ff7896; --peach: #ffb38a; --mint: #8be0b4; --sky: #8cc8ff;
+    --mono: Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { background: var(--bg); color: var(--text); font-family: var(--mono); line-height: 1.6; overflow-x: hidden; }
+  a { color: inherit; }
+
+  /* ---------- început: titlul desenat din litere ---------- */
+  .hero { position: relative; min-height: min(100svh, 860px); display: grid; align-items: end; overflow: hidden; }
+  #sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 40%; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+  .hero-text { position: relative; z-index: 1; padding: 0 clamp(18px, 6vw, 72px) clamp(36px, 8vh, 80px); max-width: 1240px; margin: 0 auto; width: 100%; }
+  .kicker { color: var(--mint); font-size: 13px; letter-spacing: 0.18em; text-transform: lowercase; }
+  .hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .lead { margin-top: 12px; max-width: 46ch; font-size: clamp(15px, 1.6vw, 18px); color: #c9d1dc; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; padding: 12px 20px; border-radius: 999px; text-decoration: none;
+    font-size: 14px; border: 1px solid var(--line); background: rgba(11, 14, 20, 0.7); backdrop-filter: blur(6px);
+    transition: border-color 0.2s, transform 0.2s, background 0.2s;
+  }
+  .btn:hover, .btn:focus-visible { border-color: var(--pink); transform: translateY(-2px); outline: none; }
+  .btn.main { background: var(--pink); color: #1a0710; border-color: var(--pink); font-weight: 700; }
+  .btn.main:hover, .btn.main:focus-visible { background: #ff93ab; }
+
+  section { max-width: 1240px; margin: 0 auto; padding: clamp(48px, 9vw, 110px) clamp(18px, 6vw, 72px) 0; }
+  .label { color: var(--dim); font-size: 12px; letter-spacing: 0.2em; }
+  h2 { font-size: clamp(24px, 3.4vw, 38px); line-height: 1.2; margin-top: 8px; font-weight: 700; }
+  h2 em { font-style: normal; color: var(--pink); }
+
+  /* ---------- cum funcționează ---------- */
+  .ramp { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 4px; font-size: clamp(20px, 4.2vw, 44px); font-weight: 700; }
+  .ramp span { display: grid; place-items: center; width: 1.3em; height: 1.6em; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+  .ramp-cap { display: flex; justify-content: space-between; max-width: 640px; font-size: 12px; color: var(--dim); margin-top: 8px; }
+  .facts { margin-top: 40px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+  .fact { padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  .fact b { display: block; font-size: 15px; margin-bottom: 6px; }
+  .fact b i { font-style: normal; margin-right: 8px; color: var(--mint); }
+  .fact p { color: var(--muted); font-size: 13.5px; }
+
+  /* ---------- animațiile ---------- */
+  .shows { margin-top: 36px; display: grid; gap: clamp(36px, 6vw, 72px); }
+  .show { display: grid; gap: clamp(18px, 3vw, 44px); align-items: center; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 820px) {
+    .show { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+    .show:nth-child(even) .screen { order: 2; }
+  }
+  .screen {
+    position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; background: #000;
+    border: 1px solid var(--line); box-shadow: 0 30px 80px -30px var(--glow, rgba(255, 120, 150, 0.35));
+    transition: transform 0.3s, border-color 0.3s;
+  }
+  .screen:hover, .screen:focus-visible { transform: translateY(-4px); border-color: var(--accent, var(--pink)); outline: none; }
+  .screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .screen .play {
+    position: absolute; right: 14px; bottom: 14px; padding: 8px 14px; border-radius: 999px; font-size: 13px;
+    background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(255, 255, 255, 0.15); backdrop-filter: blur(4px);
+  }
+  .about .num { color: var(--accent, var(--pink)); font-size: 13px; letter-spacing: 0.15em; }
+  .about h3 { font-size: clamp(22px, 2.8vw, 32px); line-height: 1.2; margin-top: 6px; }
+  .about p { color: #c2cad6; margin-top: 12px; font-size: 15px; max-width: 48ch; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .tags span { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .about .btn { margin-top: 22px; }
+  .about .btn:hover, .about .btn:focus-visible { border-color: var(--accent); }
+  .soon { border: 1px dashed var(--line); border-radius: 18px; padding: 28px; color: var(--dim); text-align: center; font-size: 14px; }
+
+  footer { max-width: 1240px; margin: clamp(60px, 10vw, 120px) auto 0; padding: 28px clamp(18px, 6vw, 72px) calc(32px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); color: var(--dim); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  footer b { color: var(--pink); font-weight: 400; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="hero-text">
+    <h1>Animații drăguțe</h1>
+    <p class="kicker">// scene 3d desenate din litere</p>
+    <p class="lead">Mici povești animate, făcute doar din caractere de tastatură. Le poți mângâia, atinge și privi direct în browser, pe laptop sau pe telefon.</p>
+    <div class="cta">
+      <a class="btn main" href="#animatii">vezi animațiile ↓</a>
+      <a class="btn" href="#cum">cum funcționează?</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="animatii" aria-labelledby="t-anim">
+    <p class="label">ANIMAȚIILE</p>
+    <h2 id="t-anim">Alege una și <em>joacă-te</em> cu ea</h2>
+    <div class="shows" id="shows"></div>
+  </section>
+
+  <section id="cum" aria-labelledby="t-cum">
+    <p class="label">CUM FUNCȚIONEAZĂ</p>
+    <h2 id="t-cum">Fiecare literă e <em>un pixel</em> de lumină</h2>
+    <div class="ramp" aria-label="Literele folosite, de la cea mai întunecată la cea mai luminoasă"></div>
+    <div class="ramp-cap" aria-hidden="true"><span>← umbră</span><span>lumină →</span></div>
+    <div class="facts">
+      <div class="fact"><b><i>①</i>o rază pentru fiecare literă</b><p>Ecranul e împărțit în căsuțe. Din fiecare pleacă o rază în scena 3D și vede ce atinge: o petală, o ureche, apa din iaz.</p></div>
+      <div class="fact"><b><i>②</i>lumina alege caracterul</b><p>Un punct în umbră devine „.” sau „,”, iar unul luminat devine „#” sau „@”. Culoarea vine de la obiectul atins.</p></div>
+      <div class="fact"><b><i>③</i>totul, în timp real</b><p>Fără video și fără imagini: fiecare cadru e calculat pe loc, de 30 de ori pe secundă, chiar pe telefonul tău.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>făcute cu <b>&lt;3</b> din caractere</span>
+  <span>animații drăguțe · ascii</span>
+</footer>
+
+<script>
+'use strict';
+// ---------- lista animațiilor: pentru una nouă, un folder cu index.html și încă un rând aici ----------
+const ANIMATII = [
+  {
+    folder: 'pisica-gradina', titlu: 'Pisicuța din ceașcă', accent: '#ffb38a',
+    text: 'O pisicuță doarme ghemuită într-o ceașcă de ceai. Mângâi-o până se umplu inimioarele: se trezește, sare în grădină și vine după fiecare floare pe care o plantezi. Când obosește, se întoarce singură la culcare.',
+    tags: ['interactiv', 'mângâi', 'plantezi flori'],
+  },
+  {
+    folder: 'buchet-trandafiri', titlu: 'Buchet de trandafiri', accent: '#ff7896',
+    text: 'Nouă trandafiri care se deschid pe rând, petală cu petală, într-un buchet împachetat în hârtie. La final cad câteva petale și apare un mesaj pentru cineva drag.',
+    tags: ['romantic', 'cadou', 'cu codul alături'],
+  },
+];
+
+const shows = document.getElementById('shows');
+ANIMATII.forEach((a, i) => {
+  const el = document.createElement('article');
+  el.className = 'show';
+  el.style.setProperty('--accent', a.accent);
+  el.style.setProperty('--glow', a.accent + '55');
+  el.innerHTML = `
+    <a class="screen" href="${a.folder}/" aria-label="Deschide ${a.titlu}">
+      <iframe src="${a.folder}/?embed" loading="lazy" tabindex="-1" title="${a.titlu} (previzualizare)" aria-hidden="true"></iframe>
+      <span class="play">▶ deschide</span>
+    </a>
+    <div class="about">
+      <p class="num">${String(i + 1).padStart(2, '0')}</p>
+      <h3>${a.titlu}</h3>
+      <p>${a.text}</p>
+      <div class="tags">${a.tags.map(t => `<span>${t}</span>`).join('')}</div>
+      <a class="btn" href="${a.folder}/">deschide animația →</a>
+    </div>`;
+  shows.appendChild(el);
+});
+shows.insertAdjacentHTML('beforeend', '<p class="soon">în curând, încă una… ✿</p>');
+
+// ---------- scala de litere ----------
+const RAMP = '.,-~:;=!*#$@';
+document.querySelector('.ramp').innerHTML = [...RAMP].map((c, i) => {
+  const v = Math.round(70 + 185 * i / (RAMP.length - 1));
+  return `<span style="color:rgb(${v},${Math.round(v * 0.55)},${Math.round(v * 0.68)})">${c}</span>`;
+}).join('');
+
+// ---------- cerul de sus: titlul scris cu litere, peste un câmp de caractere care respiră ----------
+(() => {
+  const cv = document.getElementById('sky'), ctx = cv.getContext('2d');
+  const FONT = 'Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, fs, cw, ch, cols, rows, mask, seed, T = 0, last = 0, on = true;
+  const mouse = { x: -1e4, y: -1e4, t: -9 };
+
+  function layout() {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fs = Math.max(6, Math.min(12, Math.round(W / 118)));
+    ctx.font = fs + 'px ' + FONT; cw = ctx.measureText('M').width; ch = Math.round(fs * 1.02);
+    cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+    // titlul, desenat mic (o căsuță = un pixel), apoi citit înapoi ca mască
+    const S = 6, m = document.createElement('canvas'); m.width = cols * S; m.height = rows * S;   // desenat de 6 ori mai fin, apoi mediat pe căsuțe
+    const g = m.getContext('2d'), narrow = W < 700;
+    const lines = ['animații', 'drăguțe'], TF = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
+    const sy = cw / ch;                                         // căsuțele sunt mai înalte decât late
+    g.font = `800 100px ${TF}`;
+    const wide = Math.max(...lines.map(t => g.measureText(t).width)) / 100;
+    let size = cols * (narrow ? 0.9 : 0.6) / wide;
+    size = Math.min(size, rows * (narrow ? 0.42 : 0.58) / lines.length / sy / 1.0);
+    g.font = `800 ${size * S}px ${TF}`; g.fillStyle = '#fff'; g.textBaseline = 'middle';
+    const top = rows * (narrow ? 0.1 : 0.07) + size * sy * 0.5, left = cols * 0.06;
+    g.save(); g.scale(1, sy);
+    lines.forEach((t, k) => g.fillText(t, left * S, (top / sy + k * size * 0.98) * S));
+    g.restore();
+    const d = g.getImageData(0, 0, cols * S, rows * S).data;
+    mask = new Float32Array(cols * rows);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      let sum = 0;
+      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) sum += d[((y * S + v) * cols * S + x * S + u) * 4 + 3];
+      mask[y * cols + x] = sum / (S * S * 255);
+    }
+    seed = new Float32Array(cols * rows).map(() => Math.random());
+  }
+
+  const style = new Map();
+  const col = (r, g, b) => { const k = `${r & 248},${g & 248},${b & 248}`; let s = style.get(k); if (!s) style.set(k, s = `rgb(${k})`); return s; };
+
+  function draw() {
+    ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H);
+    ctx.font = fs + 'px ' + FONT; ctx.textBaseline = 'top';
+    const mt = T - mouse.t;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const i = y * cols + x, px = x * cw, py = y * ch;
+      // valuri lente: unde se întâlnesc, literele se aprind
+      let v = Math.sin(x * 0.09 + T * 0.7) + Math.sin(y * 0.16 - T * 0.5) + Math.sin((x + y) * 0.05 + T * 0.4) + Math.sin(Math.hypot(x - cols * 0.7, y * 2 - rows) * 0.08 - T);
+      v = v * 0.125 + 0.5;
+      const md = Math.hypot(px - mouse.x, py - mouse.y);
+      const ring = mt < 3 ? Math.exp(-((md - mt * 260) ** 2) / 900) * (1 - mt / 3) : 0;   // un cerc la atingere
+      const near = Math.max(0, 1 - md / 140);
+      const m = mask[i];
+      if (m > 0.42) { TITLE.push(i, v, near + ring); continue; }   // literele titlului, desenate după fundal
+      {                                                      // fundalul: un câmp liniștit de litere
+        const s = seed[i], b = v * v * 0.55 + near * 0.35 + ring * 0.9 + (s > 0.985 ? 0.5 + 0.5 * Math.sin(T * 2 + s * 99) : 0);
+        if (b < 0.16) continue;
+        const c = RAMP[Math.min(11, Math.floor(b * 9 + s * 2))];
+        const fade = 1 - Math.min(1, y / rows) * 0.5;
+        ctx.fillStyle = col(60 * b * fade, (150 * b + 20) * fade, (140 * b + 40) * fade);
+        ctx.fillText(c, px, py);
+      }
+    }
+    ctx.font = 'bold ' + fs + 'px ' + FONT;
+    for (let k = 0; k < TITLE.length; k += 3) {
+      const i = TITLE[k], x = i % cols, y = (i / cols) | 0, b = Math.min(1, 0.62 + 0.38 * TITLE[k + 1] + TITLE[k + 2] * 0.3);
+      const u = x / cols;                                             // roz → piersică pe lățime
+      ctx.fillStyle = col(255 * b, (105 + 85 * u) * b, (150 - 35 * u) * b);
+      ctx.fillText(DENSE[(seed[i] * 5 + T * 0.4) % 5 | 0], x * cw, y * ch);
+    }
+    TITLE.length = 0;
+  }
+  const TITLE = [], DENSE = '@#&%$';
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!on || now - last < 33) return;
+    T += Math.min(0.1, (now - last) / 1000 || 0.03); last = now;
+    draw();
+  }
+  layout(); draw();
+  new ResizeObserver(() => { layout(); draw(); }).observe(cv);
+  if (!still) {
+    new IntersectionObserver(e => { on = e[0].isIntersecting; }).observe(cv);
+    addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; }, { passive: true });
+    addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; mouse.t = T; }, { passive: true });
+    requestAnimationFrame(tick);
+  }
+})();
+</script>
+</body>
+</html>
